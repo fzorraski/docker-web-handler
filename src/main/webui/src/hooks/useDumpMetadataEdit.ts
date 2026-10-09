@@ -1,7 +1,10 @@
-// Manages inline dump metadata editing with password-gated save.
+// Holds which backup is being edited in EditMetadataDialog and applies a
+// successful save to the list. The dialog owns the form and the password.
 import { useState, useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
 import { updateDumpMetadata } from '../services/dumpService'
 import type { DatabaseDump } from '../types'
+import type { MetadataValues } from '../components/EditMetadataDialog'
 
 interface Deps {
   notify: (msg: string, severity: 'success' | 'error') => void
@@ -9,55 +12,28 @@ interface Deps {
 }
 
 export function useDumpMetadataEdit({ notify, setDumps }: Deps) {
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [version, setVersion] = useState('')
-  const [database, setDatabase] = useState('')
-  const [description, setDescription] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [password, setPassword] = useState('')
-  const [passwordOpen, setPasswordOpen] = useState(false)
+  const { t } = useTranslation()
+  const [target, setTarget] = useState<DatabaseDump | null>(null)
 
-  const startEdit = useCallback((dump: DatabaseDump) => {
-    setEditingId(dump.id)
-    setVersion(dump.version || '')
-    setDatabase(dump.databaseName || '')
-    setDescription(dump.description || '')
-  }, [])
+  const startEdit = useCallback((dump: DatabaseDump) => setTarget(dump), [])
+  const cancelEdit = useCallback(() => setTarget(null), [])
 
-  const cancelEdit = useCallback(() => {
-    setEditingId(null)
-    setVersion('')
-    setDatabase('')
-    setDescription('')
-  }, [])
-
-  const saveEdit = useCallback(async (pw?: string) => {
-    if (!editingId) return
-    const usePw = pw ?? password
-    if (!usePw) {
-      setPasswordOpen(true)
-      return
-    }
-    setSaving(true)
-    const result = await updateDumpMetadata(editingId, version, database, usePw, description)
-    setSaving(false)
+  const save = useCallback(async (values: MetadataValues, password: string) => {
+    if (!target) return { success: false }
+    const result = await updateDumpMetadata(target.id, values.version, values.databaseName, password, values.description)
     if (result.success) {
-      setDumps(prev => prev.map(d => d.id === editingId
-        ? { ...d, version, databaseName: database, description: description || undefined } : d))
-      setEditingId(null)
-      setPassword('')
-    } else {
-      if (result.error?.includes('password') || result.error?.includes('Password')) {
-        setPassword('')
-        setPasswordOpen(true)
-      }
-      notify(result.error || 'Failed to update.', 'error')
+      const id = target.id
+      setDumps(prev => prev.map(d => d.id === id ? {
+        ...d,
+        version: values.version || undefined,
+        databaseName: values.databaseName || undefined,
+        description: values.description || undefined,
+      } : d))
+      setTarget(null)
+      notify(t('database.editMetadata.saved'), 'success')
     }
-  }, [editingId, version, database, description, password, notify, setDumps])
+    return result
+  }, [target, notify, setDumps, t])
 
-  return {
-    editingId, version, setVersion, database, setDatabase, description, setDescription,
-    saving, passwordOpen, setPasswordOpen,
-    startEdit, cancelEdit, saveEdit,
-  }
+  return { target, startEdit, cancelEdit, save }
 }

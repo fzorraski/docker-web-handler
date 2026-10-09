@@ -1,4 +1,4 @@
-import { useState, useEffect, type ReactElement } from 'react'
+import { useState, type ReactElement } from 'react'
 import {
   Alert,
   Dialog,
@@ -12,7 +12,7 @@ import {
 } from '@mui/material'
 import { Delete } from '@mui/icons-material'
 import { useTranslation } from 'react-i18next'
-import { RateLimitError } from '../services/fetchWithAuth'
+import { useRateLimitLock } from '../hooks/useRateLimitLock'
 import { useAuth } from './AuthProvider'
 
 function sanitizeHtml(html: string): string {
@@ -47,26 +47,10 @@ export default function PasswordConfirmDialog({
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [retryAfter, setRetryAfter] = useState(0)
-  const isLocked = retryAfter > 0
+  const { retryAfter, locked: isLocked, lockIfRateLimited, reset: resetLock } = useRateLimitLock()
   // Under RBAC role permissions replace the operation passwords: the dialog
   // stays as a confirmation step but no password is asked (backend ignores it).
   const needPassword = !rbacEnabled
-
-  useEffect(() => {
-    if (!isLocked) return
-    const timer = setInterval(() => {
-      setRetryAfter(prev => {
-        if (prev <= 1) {
-          clearInterval(timer)
-          setError(null)
-          return 0
-        }
-        return prev - 1
-      })
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [isLocked])
 
   const resolvedIcon = icon ?? <Delete />
 
@@ -75,7 +59,7 @@ export default function PasswordConfirmDialog({
       setPassword('')
       setLoading(false)
       setError(null)
-      setRetryAfter(0)
+      resetLock()
       onClose()
     }
   }
@@ -86,10 +70,10 @@ export default function PasswordConfirmDialog({
     try {
       await onConfirm(password)
     } catch (e) {
-      if (e instanceof RateLimitError) {
-        setRetryAfter(e.retryAfter)
+      // A rate limit shows as the countdown, not as a lingering error text.
+      if (!lockIfRateLimited(e)) {
+        setError(e instanceof Error ? e.message : t('common.unexpectedError'))
       }
-      setError(e instanceof Error ? e.message : t('common.unexpectedError'))
     } finally {
       setLoading(false)
       setPassword('')

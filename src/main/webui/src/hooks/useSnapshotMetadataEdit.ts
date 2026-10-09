@@ -1,7 +1,10 @@
-// Manages inline snapshot metadata editing with password-gated save.
+// Holds which snapshot is being edited in EditMetadataDialog and applies a
+// successful save to the list. The dialog owns the form and the password.
 import { useState, useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
 import { updateSnapshotMetadata } from '../services/snapshotService'
 import type { DatabaseSnapshot } from '../types'
+import type { MetadataValues } from '../components/EditMetadataDialog'
 
 interface Deps {
   notify: (msg: string, severity: 'success' | 'error') => void
@@ -9,52 +12,27 @@ interface Deps {
 }
 
 export function useSnapshotMetadataEdit({ notify, setSnapshots }: Deps) {
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [label, setLabel] = useState('')
-  const [description, setDescription] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [password, setPassword] = useState('')
-  const [passwordOpen, setPasswordOpen] = useState(false)
+  const { t } = useTranslation()
+  const [target, setTarget] = useState<DatabaseSnapshot | null>(null)
 
-  const startEdit = useCallback((snap: DatabaseSnapshot) => {
-    setEditingId(snap.id)
-    setLabel(snap.label || '')
-    setDescription(snap.description || '')
-  }, [])
+  const startEdit = useCallback((snap: DatabaseSnapshot) => setTarget(snap), [])
+  const cancelEdit = useCallback(() => setTarget(null), [])
 
-  const cancelEdit = useCallback(() => {
-    setEditingId(null)
-    setLabel('')
-    setDescription('')
-  }, [])
-
-  const saveEdit = useCallback(async (pw?: string) => {
-    if (!editingId) return
-    const usePw = pw ?? password
-    if (!usePw) {
-      setPasswordOpen(true)
-      return
-    }
-    setSaving(true)
-    const result = await updateSnapshotMetadata(editingId, label, usePw, description)
-    setSaving(false)
+  const save = useCallback(async (values: MetadataValues, password: string) => {
+    if (!target) return { success: false }
+    const result = await updateSnapshotMetadata(target.id, values.label, password, values.description)
     if (result.success) {
-      setSnapshots(prev => prev.map(s => s.id === editingId
-        ? { ...s, label, description: description || undefined } : s))
-      setEditingId(null)
-      setPassword('')
-    } else {
-      if (result.error?.includes('password') || result.error?.includes('Password')) {
-        setPassword('')
-        setPasswordOpen(true)
-      }
-      notify(result.error || 'Failed to update.', 'error')
+      const id = target.id
+      setSnapshots(prev => prev.map(s => s.id === id ? {
+        ...s,
+        label: values.label || undefined,
+        description: values.description || undefined,
+      } : s))
+      setTarget(null)
+      notify(t('database.editMetadata.saved'), 'success')
     }
-  }, [editingId, label, description, password, notify, setSnapshots])
+    return result
+  }, [target, notify, setSnapshots, t])
 
-  return {
-    editingId, label, setLabel, description, setDescription,
-    saving, passwordOpen, setPasswordOpen,
-    startEdit, cancelEdit, saveEdit,
-  }
+  return { target, startEdit, cancelEdit, save }
 }

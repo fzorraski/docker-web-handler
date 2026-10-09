@@ -18,6 +18,7 @@ import RestoreDumpModal from '../components/RestoreDumpModal'
 import CreateSnapshotModal from '../components/CreateSnapshotModal'
 import EditExpirationDialog from '../components/EditExpirationDialog'
 import PasswordConfirmDialog from '../components/PasswordConfirmDialog'
+import EditMetadataDialog from '../components/EditMetadataDialog'
 import { RateLimitError } from '../services/fetchWithAuth'
 import { useTableHeaderTheme } from '../hooks/useTableHeaderTheme'
 import { useStickyHeader } from '../hooks/useStickyHeader'
@@ -70,7 +71,7 @@ import {
   ListItemText,
   TablePagination,
 } from '@mui/material'
-import { Search, Delete, CloudUpload, Download, Restore, Timer, Storage, InsertDriveFile, CameraAlt, InfoOutlined, HelpOutline, CleaningServices, Warning, Edit, Check, Close, Dns, Share } from '@mui/icons-material'
+import { Search, Delete, CloudUpload, Download, Restore, Timer, Storage, InsertDriveFile, CameraAlt, InfoOutlined, HelpOutline, CleaningServices, Warning, Edit, Close, Dns, Share } from '@mui/icons-material'
 
 type PendingDelete =
   | { kind: 'dump'; dump: DatabaseDump }
@@ -703,71 +704,24 @@ export default function DatabasePage() {
                           {dump.originalFilename}
                           {dump.description && <InfoOutlined sx={{ fontSize: 16, color: 'text.disabled' }} />}
                         </Box>
-                        {dumpEdit.editingId === dump.id && (
-                          <TextField
-                            value={dumpEdit.description}
-                            onChange={(e) => dumpEdit.setDescription(e.target.value)}
-                            size="small"
-                            variant="standard"
-                            placeholder={t('common.description')}
-                            multiline
-                            maxRows={3}
-                            fullWidth
-                            sx={{ mt: 0.5 }}
-                            onKeyDown={(e) => { if (e.key === 'Escape') dumpEdit.cancelEdit() }}
-                          />
-                        )}
                       </TableCell>
                       <TableCell>
-                        {dumpEdit.editingId === dump.id ? (
-                          <TextField
-                            value={dumpEdit.version}
-                            onChange={(e) => dumpEdit.setVersion(e.target.value)}
-                            size="small"
-                            variant="standard"
-                            placeholder="-"
-                            autoFocus
-                            sx={{ width: 100 }}
-                            onKeyDown={(e) => { if (e.key === 'Enter') dumpEdit.saveEdit(); if (e.key === 'Escape') dumpEdit.cancelEdit() }}
-                          />
-                        ) : (
-                          <Box
-                            onClick={canDbOperate ? () => dumpEdit.startEdit(dump) : undefined}
-                            sx={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 0.5, '&:hover .edit-icon': { opacity: 1 } }}
-                          >
-                            {dump.version || '-'}
-                            <Edit className="edit-icon" sx={{ fontSize: 14, opacity: 0, color: 'text.secondary', transition: 'opacity 0.2s' }} />
-                          </Box>
-                        )}
+                        <Box
+                          onClick={canDbOperate ? () => dumpEdit.startEdit(dump) : undefined}
+                          sx={{ cursor: canDbOperate ? 'pointer' : 'default', display: 'flex', alignItems: 'center', gap: 0.5, '&:hover .edit-icon': { opacity: 1 } }}
+                        >
+                          {dump.version || '-'}
+                          {canDbOperate && <Edit className="edit-icon" sx={{ fontSize: 14, opacity: 0, color: 'text.secondary', transition: 'opacity 0.2s' }} />}
+                        </Box>
                       </TableCell>
                       <TableCell>
-                        {dumpEdit.editingId === dump.id ? (
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                            <TextField
-                              value={dumpEdit.database}
-                              onChange={(e) => dumpEdit.setDatabase(e.target.value)}
-                              size="small"
-                              variant="standard"
-                              placeholder="-"
-                              sx={{ width: 100 }}
-                              onKeyDown={(e) => { if (e.key === 'Escape') dumpEdit.cancelEdit() }}
-                            />
-                            <IconButton size="small" onClick={() => dumpEdit.saveEdit()} disabled={dumpEdit.saving} color="success">
-                              {dumpEdit.saving ? <CircularProgress size={14} /> : <Check sx={{ fontSize: 16 }} />}
-                            </IconButton>
-                            <IconButton size="small" onClick={() => dumpEdit.cancelEdit()} disabled={dumpEdit.saving}>
-                              <Close sx={{ fontSize: 16 }} />
-                            </IconButton>
-                          </Box>
-                        ) : (
-                          <Box
-                            onClick={canDbOperate ? () => dumpEdit.startEdit(dump) : undefined}
-                            sx={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 0.5, '&:hover .edit-icon': { opacity: 1 } }}
-                          >
-                            {dump.databaseName || '-'}
-                            <Edit className="edit-icon" sx={{ fontSize: 14, opacity: 0, color: 'text.secondary', transition: 'opacity 0.2s' }} />
-                          </Box>
-                        )}
+                        <Box
+                          onClick={canDbOperate ? () => dumpEdit.startEdit(dump) : undefined}
+                          sx={{ cursor: canDbOperate ? 'pointer' : 'default', display: 'flex', alignItems: 'center', gap: 0.5, '&:hover .edit-icon': { opacity: 1 } }}
+                        >
+                          {dump.databaseName || '-'}
+                          {canDbOperate && <Edit className="edit-icon" sx={{ fontSize: 14, opacity: 0, color: 'text.secondary', transition: 'opacity 0.2s' }} />}
+                        </Box>
                       </TableCell>
                       <TableCell>
                         <Chip label={dump.format} size="small" color={dump.format === 'SQL' ? 'primary' : dump.format === 'CUSTOM' ? 'secondary' : 'default'} variant="outlined" />
@@ -819,6 +773,13 @@ export default function DatabasePage() {
                             <Tooltip title={t('tenants.sharing.title')}>
                               <IconButton size="small" color="info" onClick={() => setShareTarget({ kind: 'dump', id: dump.id, name: dump.originalFilename, tenantId: dump.tenantId ?? null, sharedWith: dump.sharedWithTenants ?? [] })}>
                                 <Share />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+                          {canDbOperate && (
+                            <Tooltip title={t('database.editMetadata.dumpTitle')}>
+                              <IconButton size="small" onClick={() => dumpEdit.startEdit(dump)}>
+                                <Edit />
                               </IconButton>
                             </Tooltip>
                           )}
@@ -978,48 +939,14 @@ export default function DatabasePage() {
                         <Checkbox checked={snapSelected.has(snap.id)} onChange={() => toggleSnapSelect(snap.id)} />
                       </TableCell>
                       <TableCell sx={{ fontWeight: 600, fontFamily: "'JetBrains Mono', monospace", fontSize: '0.85rem' }}>
-                        {snapEdit.editingId === snap.id ? (
-                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                              <TextField
-                                value={snapEdit.label}
-                                onChange={(e) => snapEdit.setLabel(e.target.value)}
-                                size="small"
-                                variant="standard"
-                                placeholder="-"
-                                autoFocus
-                                sx={{ width: 140 }}
-                                onKeyDown={(e) => { if (e.key === 'Escape') snapEdit.cancelEdit() }}
-                              />
-                              <IconButton size="small" onClick={() => snapEdit.saveEdit()} disabled={snapEdit.saving} color="success">
-                                {snapEdit.saving ? <CircularProgress size={14} /> : <Check sx={{ fontSize: 16 }} />}
-                              </IconButton>
-                              <IconButton size="small" onClick={() => snapEdit.cancelEdit()} disabled={snapEdit.saving}>
-                                <Close sx={{ fontSize: 16 }} />
-                              </IconButton>
-                            </Box>
-                            <TextField
-                              value={snapEdit.description}
-                              onChange={(e) => snapEdit.setDescription(e.target.value)}
-                              size="small"
-                              variant="standard"
-                              placeholder={t('common.description')}
-                              multiline
-                              maxRows={3}
-                              fullWidth
-                              onKeyDown={(e) => { if (e.key === 'Escape') snapEdit.cancelEdit() }}
-                            />
-                          </Box>
-                        ) : (
-                          <Box
-                            onClick={canDbOperate ? () => snapEdit.startEdit(snap) : undefined}
-                            sx={{ display: 'flex', alignItems: 'center', gap: 0.5, cursor: 'pointer', '&:hover .edit-icon': { opacity: 1 } }}
-                          >
-                            {snap.label || '-'}
-                            {snap.description && <InfoOutlined sx={{ fontSize: 16, color: 'text.disabled' }} />}
-                            <Edit className="edit-icon" sx={{ fontSize: 14, opacity: 0, color: 'text.secondary', transition: 'opacity 0.2s' }} />
-                          </Box>
-                        )}
+                        <Box
+                          onClick={canDbOperate ? () => snapEdit.startEdit(snap) : undefined}
+                          sx={{ display: 'flex', alignItems: 'center', gap: 0.5, cursor: canDbOperate ? 'pointer' : 'default', '&:hover .edit-icon': { opacity: 1 } }}
+                        >
+                          {snap.label || '-'}
+                          {snap.description && <InfoOutlined sx={{ fontSize: 16, color: 'text.disabled' }} />}
+                          {canDbOperate && <Edit className="edit-icon" sx={{ fontSize: 14, opacity: 0, color: 'text.secondary', transition: 'opacity 0.2s' }} />}
+                        </Box>
                       </TableCell>
                       <TableCell>{snap.repository}</TableCell>
                       <TableCell>{snap.sourceDatabaseName}</TableCell>
@@ -1074,6 +1001,13 @@ export default function DatabasePage() {
                             <Tooltip title={t('tenants.sharing.title')}>
                               <IconButton size="small" color="info" onClick={() => setShareTarget({ kind: 'snapshot', id: snap.id, name: snap.label || snap.sourceDatabaseName, tenantId: snap.tenantId ?? null, sharedWith: snap.sharedWithTenants ?? [] })}>
                                 <Share />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+                          {canDbOperate && (
+                            <Tooltip title={t('database.editMetadata.snapshotTitle')}>
+                              <IconButton size="small" onClick={() => snapEdit.startEdit(snap)}>
+                                <Edit />
                               </IconButton>
                             </Tooltip>
                           )}
@@ -1158,6 +1092,19 @@ export default function DatabasePage() {
           </MenuItem>,
           canDbOperate && (
             <MenuItem
+              key="edit"
+              onClick={() => {
+                if (!dumpMenu.target) return
+                dumpEdit.startEdit(dumpMenu.target)
+                dumpMenu.close()
+              }}
+            >
+              <ListItemIcon><Edit fontSize="small" /></ListItemIcon>
+              <ListItemText>{t('database.editMetadata.dumpTitle')}</ListItemText>
+            </MenuItem>
+          ),
+          canDbOperate && (
+            <MenuItem
               key="restore"
               onClick={() => {
                 if (!dumpMenu.target) return
@@ -1205,6 +1152,19 @@ export default function DatabasePage() {
             <ListItemIcon><Download fontSize="small" color="primary" /></ListItemIcon>
             <ListItemText>{t('common.download')}</ListItemText>
           </MenuItem>,
+          canDbOperate && (
+            <MenuItem
+              key="edit"
+              onClick={() => {
+                if (!snapMenu.target) return
+                snapEdit.startEdit(snapMenu.target)
+                snapMenu.close()
+              }}
+            >
+              <ListItemIcon><Edit fontSize="small" /></ListItemIcon>
+              <ListItemText>{t('database.editMetadata.snapshotTitle')}</ListItemText>
+            </MenuItem>
+          ),
           canDbOperate && (
             <MenuItem
               key="restore"
@@ -1382,34 +1342,22 @@ export default function DatabasePage() {
         </DialogActions>
       </Dialog>
 
-      <PasswordConfirmDialog
-        open={dumpEdit.passwordOpen}
-        title={t('database.editMetadataTitle')}
-        message={t('database.editMetadataPasswordMessage')}
-        confirmLabel={t('common.save')}
-        loadingLabel={t('common.saving')}
-        confirmColor="primary"
-        icon={<Edit />}
-        onConfirm={async (password) => {
-          await dumpEdit.saveEdit(password)
-          dumpEdit.setPasswordOpen(false)
-        }}
-        onClose={() => { dumpEdit.setPasswordOpen(false); dumpEdit.cancelEdit() }}
+      <EditMetadataDialog
+        open={dumpEdit.target !== null}
+        kind="dump"
+        name={dumpEdit.target?.originalFilename ?? ''}
+        initial={dumpEdit.target ?? {}}
+        onClose={dumpEdit.cancelEdit}
+        onSave={dumpEdit.save}
       />
 
-      <PasswordConfirmDialog
-        open={snapEdit.passwordOpen}
-        title={t('database.editMetadataTitle')}
-        message={t('database.editMetadataPasswordMessage')}
-        confirmLabel={t('common.save')}
-        loadingLabel={t('common.saving')}
-        confirmColor="primary"
-        icon={<Edit />}
-        onConfirm={async (password) => {
-          await snapEdit.saveEdit(password)
-          snapEdit.setPasswordOpen(false)
-        }}
-        onClose={() => { snapEdit.setPasswordOpen(false); snapEdit.cancelEdit() }}
+      <EditMetadataDialog
+        open={snapEdit.target !== null}
+        kind="snapshot"
+        name={snapEdit.target ? (snapEdit.target.label || snapEdit.target.sourceDatabaseName) : ''}
+        initial={snapEdit.target ?? {}}
+        onClose={snapEdit.cancelEdit}
+        onSave={snapEdit.save}
       />
     </>
   )
