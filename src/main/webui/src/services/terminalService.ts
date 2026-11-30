@@ -79,6 +79,24 @@ export function uploadImageToContainer(
   return postMultipart(API + encodeURIComponent(containerId) + '/upload/image', formData, onProgress, signal)
 }
 
+/**
+ * Uploads any pasted/dropped/picked file as a terminal attachment. The server stores it in the
+ * attachments directory under the file's own name (sanitized, plus a unique suffix) and
+ * returns the full path inside the container in `path`.
+ */
+export function uploadAttachmentToContainer(
+  containerId: string,
+  file: File,
+  password: string,
+  onProgress?: (percent: number) => void,
+  signal?: AbortSignal,
+): Promise<UploadResult> {
+  const formData = new FormData()
+  formData.append('file', file, file.name || 'file')
+  formData.append('password', password)
+  return postMultipart(API + encodeURIComponent(containerId) + '/upload/attachment', formData, onProgress, signal)
+}
+
 export interface TerminalConnection {
   sendInput(data: string): void
   sendResize(cols: number, rows: number): void

@@ -116,6 +116,46 @@ describe('SettingsTab grouping and dependencies', () => {
   })
 })
 
+describe('SettingsTab terminal file attachments', () => {
+  const rows = (fileFlag: boolean, terminal = true) => [
+    onFlag('terminalEnabled', 'terminal', terminal),
+    onFlag('terminalImageUploadEnabled', 'terminal', false, 'terminalEnabled'),
+    onFlag('terminalFileAttachmentEnabled', 'terminal', fileFlag, 'terminalEnabled'),
+    { ...pathSetting, category: 'terminal', dependsOn: 'terminalEnabled', disabledByProperty: null },
+  ]
+
+  it('lists the flag and saves the toggle', async () => {
+    mockList.mockResolvedValue(rows(false))
+    mockUpdate.mockResolvedValue(rows(true))
+    render(<SettingsTab />)
+    await screen.findByText('settings.keys.terminalFileAttachmentEnabled')
+
+    // switches render in the order of the rows: terminal, image flag, file flag
+    const toggle = screen.getAllByRole('switch')[2]
+    expect(toggle).not.toBeChecked()
+    fireEvent.click(toggle)
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ terminalFileAttachmentEnabled: true }))
+  })
+
+  it('keeps the shared attachments path active while images are off, since files use it too', async () => {
+    mockList.mockResolvedValue(rows(true))
+    render(<SettingsTab />)
+    await screen.findByDisplayValue('/tmp')
+
+    expect(screen.queryByText('settings.inactiveUntil')).not.toBeInTheDocument()
+  })
+
+  it('marks the flag inactive while the terminal itself is off', async () => {
+    mockList.mockResolvedValue(rows(true, false))
+    render(<SettingsTab />)
+    await screen.findByDisplayValue('/tmp')
+
+    // image flag, file flag and the shared path all hang off the terminal switch
+    expect(screen.getAllByText('settings.inactiveUntil')).toHaveLength(3)
+  })
+})
+
 describe('SettingsTab string settings', () => {
   it('renders a text field and saves the trimmed string value', async () => {
     render(<SettingsTab />)

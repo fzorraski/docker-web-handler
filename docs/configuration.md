@@ -281,6 +281,8 @@ See [Database Migrations](database-migrations.md#container-upgrade) for full doc
 | `container.terminal.upload.image.path` | Directory inside the container for images pasted/dropped into the terminal (runtime-editable) | `/tmp` |
 | `container.terminal.upload.image.path-template` | Text typed into the prompt after an image upload; `{path}` is replaced, `none` types nothing (runtime-editable; an empty override in the Settings tab also types nothing) | `{path}` |
 | `container.terminal.upload.image.max-size-mb` | Maximum size (MB) for pasted/dropped images | `10` |
+| `container.terminal.upload.attachment.enabled` | Enable pasting/dropping/attaching any file into the terminal; files go to the image path above and use the same template (runtime-editable) | `false` |
+| `container.terminal.upload.attachment.max-size-mb` | Maximum size (MB) for files attached to the terminal | `25` |
 
 See [Container Terminal](container-terminal.md) for full documentation.
 

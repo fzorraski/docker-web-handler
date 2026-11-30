@@ -123,6 +123,18 @@ class ManageSettingsUseCaseTest {
     }
 
     @Test
+    void update_fileAttachmentFlag_togglesAndRejectsNonBoolean() {
+        useCase.update(Map.of("terminalFileAttachmentEnabled", true));
+        assertTrue(service.isTerminalFileAttachmentEnabled());
+
+        useCase.reset("terminalFileAttachmentEnabled");
+        assertFalse(service.isTerminalFileAttachmentEnabled());
+
+        assertThrows(InvalidInputException.class,
+                () -> useCase.update(Map.of("terminalFileAttachmentEnabled", "yes")));
+    }
+
+    @Test
     void update_imageUploadPath_acceptsAbsoluteDirAndRejectsUnsafeValues() {
         useCase.update(Map.of("terminalImageUploadPath", " /tmp/attachments "));
         assertEquals("/tmp/attachments", service.getTerminalImageUploadPath());

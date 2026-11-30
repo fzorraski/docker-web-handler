@@ -7,7 +7,7 @@ A web application for managing Docker containers and images from the browser. Bu
 - **Container Management** -- Create, start, stop, remove containers from a whitelist of allowed repositories
 - **Container Upgrade** -- Change a container's image tag while preserving configuration, ports, expiration, and schedules
 - **Image Management** -- List, pull, and remove Docker images with multi-registry tag browsing (Docker Hub, GitLab, GHCR, and any OCI registry)
-- **Interactive Terminal** -- Browser-based shell sessions into running containers via WebSocket + xterm.js, with file upload and image attachments: paste or drop a screenshot and its container path is typed into the prompt, ready for an LLM or any tool running in the terminal
+- **Interactive Terminal** -- Browser-based shell sessions into running containers via WebSocket + xterm.js, with file upload plus image and file attachments: paste or drop a screenshot, a PDF, a log or any other file and its container path is typed into the prompt, ready for an AI agent or any tool running in the terminal
 - **Database Operations** -- List PostgreSQL databases, upload/restore dumps, create snapshots, run post-restore scripts; protection, creator, and tenant of a database are shared by every repository that points at the same PostgreSQL server
 - **Database Insights** -- Health metrics, activity monitoring, table/index analysis, top queries, temp file tracking, SQL query runner, EXPLAIN, and downloadable HTML reports
 - **Database Migration** -- Manual or API-driven SQL migrations between versions
@@ -171,6 +171,8 @@ REPOSITORY_<SETTING>_<REPO_NAME>
 | `CONTAINER_TERMINAL_UPLOAD_IMAGE_ENABLED` | `false` | Enable pasting/dropping images into the terminal |
 | `CONTAINER_TERMINAL_UPLOAD_IMAGE_PATH` | `/tmp` | Directory inside the container that receives pasted images |
 | `CONTAINER_TERMINAL_UPLOAD_IMAGE_PATH_TEMPLATE` | `{path}` | Text typed after an image upload; `{path}` is replaced, `none` types nothing |
+| `CONTAINER_TERMINAL_UPLOAD_ATTACHMENT_ENABLED` | `false` | Enable pasting/dropping/attaching any file into the terminal (same path and template as images) |
+| `CONTAINER_TERMINAL_UPLOAD_ATTACHMENT_MAX_SIZE_MB` | `25` | Maximum size in MB of a file attached to the terminal |
 | `DATABASE_MANAGED_SIBLING_MERGE_AT_STARTUP` | `true` | Merge database metadata that forked across repositories on the same PostgreSQL server, once per start |
 | `CONTAINER_MEMORY_GUARD_ENABLED` | `true` | Block creation when memory is low |
 | `WEBHOOK_ENABLED` | `false` | Enable webhook notifications |

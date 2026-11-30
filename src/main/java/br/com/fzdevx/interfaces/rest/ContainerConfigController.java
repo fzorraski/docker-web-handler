@@ -324,6 +324,8 @@ public class ContainerConfigController {
         features.put("terminalAttachmentsPath", runtimeSettings.getTerminalImageUploadPath());
         features.put("terminalImagePathTemplate", runtimeSettings.getTerminalImagePathTemplate());
         features.put("terminalImageMaxSizeMb", runtimeSettings.getTerminalImageMaxSizeMb());
+        features.put("terminalFileAttachment", runtimeSettings.isTerminalFileAttachmentEnabled());
+        features.put("terminalFileAttachmentMaxSizeMb", runtimeSettings.getTerminalFileAttachmentMaxSizeMb());
         features.put("rbac", rbacSettings.isRbacEnabled());
         return features;
     }

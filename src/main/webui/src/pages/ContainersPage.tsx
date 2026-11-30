@@ -128,6 +128,7 @@ const DENSE_CHIP_SX = {
 }
 
 import { DAY_MARKS } from '../utils/constants'
+import { fileAttachmentProps } from '../utils/terminalAttachments'
 
 function loadVisibility(columns: ColumnDef[]): Record<string, boolean> {
   const defaults = Object.fromEntries(columns.map((c) => [c.key, c.defaultVisible]))
@@ -181,6 +182,7 @@ export default function ContainersPage() {
   const [terminalAttachmentsPath, setTerminalAttachmentsPath] = useState('/tmp')
   const [terminalImagePathTemplate, setTerminalImagePathTemplate] = useState('{path}')
   const [terminalImageMaxSizeMb, setTerminalImageMaxSizeMb] = useState(10)
+  const [terminalFileAttachment, setTerminalFileAttachment] = useState(() => fileAttachmentProps(null))
 
   const [schedulingPwRequired, setSchedulingPwRequired] = useState(true)
   const [schedulingFeatureEnabled, setSchedulingFeatureEnabled] = useState(false)
@@ -224,6 +226,7 @@ export default function ContainersPage() {
     setTerminalAttachmentsPath(f.terminalAttachmentsPath)
     setTerminalImagePathTemplate(f.terminalImagePathTemplate)
     setTerminalImageMaxSizeMb(f.terminalImageMaxSizeMb)
+    setTerminalFileAttachment(fileAttachmentProps(f))
     setDbDeletionEnabled(f.deletionOnExpiration)
     setOpsPwRequired(f.operationsPasswordRequired)
   }, [])
@@ -1267,6 +1270,7 @@ export default function ContainersPage() {
         attachmentsPath={terminalAttachmentsPath}
         imagePathTemplate={terminalImagePathTemplate}
         imageMaxSizeMb={terminalImageMaxSizeMb}
+        {...terminalFileAttachment}
         terminalPassword={terminal.terminalPassword}
       />
 

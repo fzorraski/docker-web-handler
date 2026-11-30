@@ -42,6 +42,8 @@ class RuntimeSettingsServiceTest {
         service.terminalImageUploadPathDefault = "/tmp";
         service.terminalImagePathTemplateDefault = java.util.Optional.of("{path}");
         service.terminalImageMaxSizeMbDefault = 10;
+        service.terminalFileAttachmentEnabledDefault = false;
+        service.terminalFileAttachmentMaxSizeMbDefault = 25;
         service.logAnalyzerEnabledDefault = false;
         service.sessionTimeoutMinutesDefault = 480;
         service.auditRetentionDaysDefault = 0;
@@ -113,12 +115,27 @@ class RuntimeSettingsServiceTest {
     }
 
     @Test
+    void fileAttachmentFlag_overrideWinsOverPropertyDefault() {
+        assertFalse(service.isTerminalFileAttachmentEnabled());
+        assertEquals(25, service.getTerminalFileAttachmentMaxSizeMb());
+
+        stored.setTerminalFileAttachmentEnabled(true);
+        service.invalidate();
+        assertTrue(service.isTerminalFileAttachmentEnabled());
+
+        service.terminalFileAttachmentEnabledDefault = true;
+        stored.setTerminalFileAttachmentEnabled(false);
+        service.invalidate();
+        assertFalse(service.isTerminalFileAttachmentEnabled());
+    }
+
+    @Test
     void describe_reportsValueDefaultAndOverriddenFlag() {
         stored.setTerminalMaxSessions(12);
 
         List<Map<String, Object>> described = service.describe();
 
-        assertEquals(11, described.size());
+        assertEquals(12, described.size());
         Map<String, Object> maxSessions = described.stream()
                 .filter(e -> "terminalMaxSessions".equals(e.get("key")))
                 .findFirst().orElseThrow();
@@ -147,8 +164,10 @@ class RuntimeSettingsServiceTest {
         expectedParent.put("terminalUploadEnabled", "terminalEnabled");
         expectedParent.put("terminalUploadMaxSizeMb", "terminalUploadEnabled");
         expectedParent.put("terminalImageUploadEnabled", "terminalEnabled");
-        expectedParent.put("terminalImageUploadPath", "terminalImageUploadEnabled");
-        expectedParent.put("terminalImagePathTemplate", "terminalImageUploadEnabled");
+        expectedParent.put("terminalFileAttachmentEnabled", "terminalEnabled");
+        // Shared by image and file attachments, so neither flag is their parent.
+        expectedParent.put("terminalImageUploadPath", "terminalEnabled");
+        expectedParent.put("terminalImagePathTemplate", "terminalEnabled");
         expectedParent.put("logAnalyzerEnabled", null);
         expectedParent.put("sessionTimeoutMinutes", null);
         expectedParent.put("auditRetentionDays", null);
@@ -161,6 +180,7 @@ class RuntimeSettingsServiceTest {
                 Map.entry("terminalUploadEnabled", "terminal"),
                 Map.entry("terminalUploadMaxSizeMb", "terminal"),
                 Map.entry("terminalImageUploadEnabled", "terminal"),
+                Map.entry("terminalFileAttachmentEnabled", "terminal"),
                 Map.entry("terminalImageUploadPath", "terminal"),
                 Map.entry("terminalImagePathTemplate", "terminal"),
                 Map.entry("logAnalyzerEnabled", "logAnalyzer"),
@@ -185,7 +205,7 @@ class RuntimeSettingsServiceTest {
 
         List<Map<String, Object>> described = service.describe();
 
-        assertEquals(11, described.size());
+        assertEquals(12, described.size());
         described.forEach(e -> {
             Object gate = e.get("disabledByProperty");
             if ("auditRetentionDays".equals(e.get("key"))) assertEquals("audit.enabled", gate);

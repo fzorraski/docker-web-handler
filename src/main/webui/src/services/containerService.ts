@@ -161,6 +161,8 @@ export interface FeatureFlags {
   terminalAttachmentsPath: string
   terminalImagePathTemplate: string
   terminalImageMaxSizeMb: number
+  terminalFileAttachment: boolean
+  terminalFileAttachmentMaxSizeMb: number
 }
 
 export async function getFeatures(): Promise<FeatureFlags> {

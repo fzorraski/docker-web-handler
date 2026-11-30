@@ -32,6 +32,7 @@ class JsonFileSettingsRepositoryTest {
         RuntimeSettings settings = new RuntimeSettings();
         settings.setTerminalEnabled(true);
         settings.setTerminalMaxSessions(10);
+        settings.setTerminalFileAttachmentEnabled(true);
         repo.save(settings);
 
         JsonFileSettingsRepository reloaded =
@@ -39,6 +40,7 @@ class JsonFileSettingsRepositoryTest {
         RuntimeSettings read = reloaded.get();
         assertEquals(Boolean.TRUE, read.getTerminalEnabled());
         assertEquals(10, read.getTerminalMaxSessions());
+        assertEquals(Boolean.TRUE, read.getTerminalFileAttachmentEnabled());
         assertNull(read.getLogAnalyzerEnabled(), "non-overridden settings stay null");
     }
 

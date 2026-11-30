@@ -14,7 +14,7 @@ vi.mock('react-i18next', () => ({
   initReactI18next: { type: '3rdParty', init: () => {} },
 }))
 
-const { terminalInstances, mockSendInput, mockSendResize, mockClose, mockUploadImage, mockUploadFile, connectCallbacks } = vi.hoisted(() => ({
+const { terminalInstances, mockSendInput, mockSendResize, mockClose, mockUploadImage, mockUploadFile, mockUploadAttachment, connectCallbacks } = vi.hoisted(() => ({
   connectCallbacks: { current: null as null | { onDisconnect: () => void } },
   terminalInstances: [] as Array<{
     element: HTMLElement | null
@@ -26,6 +26,7 @@ const { terminalInstances, mockSendInput, mockSendResize, mockClose, mockUploadI
   mockClose: vi.fn(),
   mockUploadImage: vi.fn(),
   mockUploadFile: vi.fn(),
+  mockUploadAttachment: vi.fn(),
 }))
 
 vi.mock('@xterm/xterm', () => ({
@@ -64,9 +65,11 @@ vi.mock('../services/terminalService', () => ({
   },
   uploadFileToContainer: mockUploadFile,
   uploadImageToContainer: mockUploadImage,
+  uploadAttachmentToContainer: mockUploadAttachment,
 }))
 
 import ContainerTerminalDialog from '../components/ContainerTerminalDialog'
+import { fileAttachmentProps } from '../utils/terminalAttachments'
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -155,6 +158,7 @@ beforeEach(() => {
     disconnect() {}
   } as unknown as typeof ResizeObserver
   mockUploadImage.mockResolvedValue({ success: true, path: '/tmp/attachments/clip-1-abcd1234.png' })
+  mockUploadAttachment.mockResolvedValue({ success: true, path: '/tmp/attachments/report-abcd1234.pdf' })
 })
 
 afterEach(() => {
@@ -364,6 +368,186 @@ describe('ContainerTerminalDialog session safety', () => {
   })
 })
 
+describe('ContainerTerminalDialog file attachments', () => {
+  // The page spreads fileAttachmentProps(features) onto the dialog: this is that same path.
+  it('turns on from the features endpoint payload and applies its size cap', async () => {
+    renderDialog({ imageUploadEnabled: false, ...fileAttachmentProps({ terminalFileAttachment: true, terminalFileAttachmentMaxSizeMb: 1 }) })
+
+    expect(screen.getByLabelText('containers.terminal.attachFile')).toBeInTheDocument()
+    dispatchDrop(terminalContainer(), transferFor([new File([new Uint8Array(1024 * 1024 + 1)], 'big.bin')]))
+
+    expect(await screen.findByText(/containers\.terminal\.fileTooLarge/)).toBeInTheDocument()
+    expect(mockUploadAttachment).not.toHaveBeenCalled()
+  })
+
+  it('stays off when the features endpoint does not report the flag', () => {
+    renderDialog({ imageUploadEnabled: false, ...fileAttachmentProps({}) })
+
+    expect(screen.queryByLabelText('containers.terminal.attachFile')).not.toBeInTheDocument()
+    const event = dispatchDrop(terminalContainer(), transferFor([new File(['x'], 'a.pdf', { type: 'application/pdf' })]))
+    expect(event.defaultPrevented).toBe(false)
+    expect(mockUploadAttachment).not.toHaveBeenCalled()
+  })
+
+  const pdf = (name = 'report.pdf', bytes = 4) => new File([new Uint8Array(bytes)], name, { type: 'application/pdf' })
+  const folderTransfer = () => ({
+    items: [{ kind: 'file', type: '', getAsFile: () => new File([], 'docs'), webkitGetAsEntry: () => ({ isDirectory: true }) }],
+    files: [new File([], 'docs')],
+    types: ['Files'],
+    getData: () => '',
+  } as unknown as DataTransfer)
+
+  it('uploads a dropped non-image file and types its path into the prompt', async () => {
+    renderDialog({ fileAttachmentEnabled: true })
+    const file = pdf()
+
+    const event = dispatchDrop(terminalContainer(), transferFor([file]))
+
+    expect(event.defaultPrevented).toBe(true)
+    await waitFor(() => expect(mockSendInput).toHaveBeenCalledWith('/tmp/attachments/report-abcd1234.pdf '))
+    expect(mockUploadAttachment.mock.calls[0][0]).toBe('abcdef1234567890')
+    expect(mockUploadAttachment.mock.calls[0][1]).toBe(file)
+    expect(mockUploadAttachment.mock.calls[0][2]).toBe('secret')
+    expect(mockUploadImage).not.toHaveBeenCalled()
+    expect(await screen.findByText(/containers\.terminal\.fileAttached.*report-abcd1234\.pdf/)).toBeInTheDocument()
+  })
+
+  it('uploads a file pasted from the file manager, whose name rides along as text', async () => {
+    renderDialog({ fileAttachmentEnabled: true })
+    const file = pdf()
+
+    const event = dispatchPaste(terminalContainer(), transferFor([file], false, 'file:///home/u/report.pdf'))
+
+    expect(event.defaultPrevented).toBe(true)
+    await waitFor(() => expect(mockUploadAttachment).toHaveBeenCalledTimes(1))
+  })
+
+  it('leaves a plain text paste to the terminal', () => {
+    renderDialog({ fileAttachmentEnabled: true })
+
+    const event = dispatchPaste(terminalContainer(), transferFor([], true))
+
+    expect(event.defaultPrevented).toBe(false)
+    expect(mockUploadAttachment).not.toHaveBeenCalled()
+  })
+
+  it('applies the shared prompt template to files as well', async () => {
+    renderDialog({ fileAttachmentEnabled: true, imagePathTemplate: '@{path}' })
+
+    dispatchDrop(terminalContainer(), transferFor([pdf()]))
+
+    await waitFor(() => expect(mockSendInput).toHaveBeenCalledWith('@/tmp/attachments/report-abcd1234.pdf '))
+  })
+
+  it('routes images to the image endpoint and other files to the attachment endpoint, in order', async () => {
+    renderDialog({ fileAttachmentEnabled: true })
+    const image = imageFile('shot.png')
+    const file = pdf()
+
+    dispatchDrop(terminalContainer(), transferFor([image, file]))
+
+    await waitFor(() => expect(mockSendInput).toHaveBeenCalledTimes(2))
+    expect(mockUploadImage.mock.calls[0][1]).toBe(image)
+    expect(mockUploadAttachment.mock.calls[0][1]).toBe(file)
+    expect(mockSendInput.mock.calls.map((c) => c[0])).toEqual([
+      '/tmp/attachments/clip-1-abcd1234.png ',
+      '/tmp/attachments/report-abcd1234.pdf ',
+    ])
+  })
+
+  it('sends images as plain files when only file attachments are enabled', async () => {
+    renderDialog({ imageUploadEnabled: false, fileAttachmentEnabled: true })
+    const image = imageFile('shot.png')
+
+    dispatchPaste(terminalContainer(), transferFor([image]))
+
+    await waitFor(() => expect(mockUploadAttachment).toHaveBeenCalledTimes(1))
+    expect(mockUploadAttachment.mock.calls[0][1]).toBe(image)
+    expect(mockUploadImage).not.toHaveBeenCalled()
+  })
+
+  it('rejects a file above the attachment size limit without uploading', async () => {
+    renderDialog({ fileAttachmentEnabled: true, fileAttachmentMaxSizeMb: 1 })
+
+    dispatchDrop(terminalContainer(), transferFor([pdf('big.pdf', 1024 * 1024 + 1)]))
+
+    expect(await screen.findByText('containers.terminal.fileTooLarge {"max":1}')).toBeInTheDocument()
+    expect(mockUploadAttachment).not.toHaveBeenCalled()
+  })
+
+  it('uses the file limit, not the image one, for non-image files', async () => {
+    renderDialog({ fileAttachmentEnabled: true, imageMaxSizeMb: 1, fileAttachmentMaxSizeMb: 5 })
+
+    dispatchDrop(terminalContainer(), transferFor([pdf('medium.pdf', 2 * 1024 * 1024)]))
+
+    await waitFor(() => expect(mockUploadAttachment).toHaveBeenCalledTimes(1))
+  })
+
+  it('explains that a dropped folder cannot be attached', async () => {
+    renderDialog({ fileAttachmentEnabled: true })
+
+    const event = dispatchDrop(terminalContainer(), folderTransfer())
+
+    expect(event.defaultPrevented).toBe(true)
+    expect(await screen.findByText('containers.terminal.folderUnsupported')).toBeInTheDocument()
+    expect(mockUploadAttachment).not.toHaveBeenCalled()
+  })
+
+  it('shows the backend error when the upload fails', async () => {
+    mockUploadAttachment.mockResolvedValueOnce({ success: false, error: 'File attachments in the terminal are disabled.' })
+    renderDialog({ fileAttachmentEnabled: true })
+
+    dispatchDrop(terminalContainer(), transferFor([pdf()]))
+
+    expect(await screen.findByText('File attachments in the terminal are disabled.')).toBeInTheDocument()
+    expect(mockSendInput).not.toHaveBeenCalled()
+  })
+
+  it('attaches every file picked with the attach button', async () => {
+    renderDialog({ fileAttachmentEnabled: true })
+    mockUploadAttachment
+      .mockResolvedValueOnce({ success: true, path: '/tmp/attachments/a-11111111.log' })
+      .mockResolvedValueOnce({ success: true, path: '/tmp/attachments/b-22222222.csv' })
+    const a = new File(['a'], 'a.log', { type: 'text/plain' })
+    const b = new File(['b'], 'b.csv', { type: 'text/csv' })
+
+    expect(screen.getByRole('button', { name: 'containers.terminal.attachFile' })).toBeInTheDocument()
+    fireEvent.change(screen.getByTestId('terminal-attach-input'), { target: { files: [a, b] } })
+
+    await waitFor(() => expect(mockSendInput).toHaveBeenCalledTimes(2))
+    expect(mockSendInput.mock.calls.map((c) => c[0])).toEqual([
+      '/tmp/attachments/a-11111111.log ',
+      '/tmp/attachments/b-22222222.csv ',
+    ])
+  })
+
+  it('has no attach button and keeps rejecting non-images while the flag is off', async () => {
+    renderDialog()
+
+    expect(screen.queryByTestId('terminal-attach-input')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'containers.terminal.attachFile' })).not.toBeInTheDocument()
+    dispatchDrop(terminalContainer(), transferFor([pdf()]))
+
+    expect(await screen.findByText('containers.terminal.imageUnsupported')).toBeInTheDocument()
+    expect(mockUploadAttachment).not.toHaveBeenCalled()
+  })
+
+  it('drops a file upload that finishes after the dialog was closed', async () => {
+    let resolve: (v: unknown) => void = () => {}
+    mockUploadAttachment.mockImplementationOnce(() => new Promise((r) => { resolve = r }))
+    renderDialog({ fileAttachmentEnabled: true })
+
+    dispatchDrop(terminalContainer(), transferFor([pdf()]))
+    await waitFor(() => expect(mockUploadAttachment).toHaveBeenCalledTimes(1))
+    const signal = mockUploadAttachment.mock.calls[0][4] as AbortSignal
+    fireEvent.click(screen.getByText('common.close'))
+    await act(async () => { resolve({ success: true, path: '/tmp/late.pdf' }) })
+
+    expect(signal.aborted).toBe(true)
+    expect(mockSendInput).not.toHaveBeenCalled()
+  })
+})
+
 describe('ContainerTerminalDialog paste shortcut', () => {
   function keyEvent(init: KeyboardEventInit & { type?: string }): KeyboardEvent {
     return new KeyboardEvent(init.type ?? 'keydown', init)
@@ -400,6 +584,12 @@ describe('ContainerTerminalDialog paste shortcut', () => {
 
     expect(handler(keyEvent({ key: 'v', code: 'KeyV', metaKey: true }))).toBe(false)
     expect(handler(keyEvent({ key: 'v', code: 'KeyV', ctrlKey: true }))).toBe(true)
+  })
+
+  it('hands Ctrl+V to the browser when only file attachments are on', () => {
+    renderDialog({ imageUploadEnabled: false, fileAttachmentEnabled: true })
+
+    expect(terminalInstances[0].keyHandler!(keyEvent({ key: 'v', code: 'KeyV', ctrlKey: true }))).toBe(false)
   })
 
   it('leaves Ctrl+V to xterm (^V for vim/readline) when image attachments are off', () => {

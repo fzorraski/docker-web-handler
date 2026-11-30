@@ -1,22 +1,22 @@
 import { describe, it, expect } from 'vitest'
 import {
-  extractImageFiles, formatImagePathForPrompt, isMacPlatform, isNativePasteChord, isSupportedImage, pasteShortcutLabel, textShouldWin,
+  attachmentKind, DEFAULT_FILE_ATTACHMENT_MAX_SIZE_MB, extractFiles, fileAttachmentProps, extractImageFiles, formatPathForPrompt, isMacPlatform, isNativePasteChord, isSupportedImage, pasteShortcutLabel, textShouldWin,
 } from '../utils/terminalAttachments'
 
-describe('formatImagePathForPrompt', () => {
+describe('formatPathForPrompt', () => {
   it('replaces the placeholder and appends a separating space', () => {
-    expect(formatImagePathForPrompt('"{path}"', '/tmp/a.png')).toBe('"/tmp/a.png" ')
-    expect(formatImagePathForPrompt('[image: {path}] {path}', '/tmp/a.png')).toBe('[image: /tmp/a.png] /tmp/a.png ')
+    expect(formatPathForPrompt('"{path}"', '/tmp/a.png')).toBe('"/tmp/a.png" ')
+    expect(formatPathForPrompt('[image: {path}] {path}', '/tmp/a.png')).toBe('[image: /tmp/a.png] /tmp/a.png ')
   })
 
   it('types nothing when the template is explicitly empty', () => {
-    expect(formatImagePathForPrompt('', '/tmp/a.png')).toBe('')
-    expect(formatImagePathForPrompt('   ', '/tmp/a.png')).toBe('')
+    expect(formatPathForPrompt('', '/tmp/a.png')).toBe('')
+    expect(formatPathForPrompt('   ', '/tmp/a.png')).toBe('')
   })
 
   it('falls back to the bare path when the template is missing or has no placeholder', () => {
-    expect(formatImagePathForPrompt(undefined, '/tmp/a.png')).toBe('/tmp/a.png ')
-    expect(formatImagePathForPrompt('oops', '/tmp/a.png')).toBe('/tmp/a.png ')
+    expect(formatPathForPrompt(undefined, '/tmp/a.png')).toBe('/tmp/a.png ')
+    expect(formatPathForPrompt('oops', '/tmp/a.png')).toBe('/tmp/a.png ')
   })
 })
 
@@ -76,6 +76,76 @@ describe('isSupportedImage', () => {
 function key(overrides: Partial<KeyboardEvent> & { key: string }): Pick<KeyboardEvent, 'type' | 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey'> {
   return { type: 'keydown', code: '', ctrlKey: false, metaKey: false, altKey: false, ...overrides }
 }
+
+describe('attachmentKind', () => {
+  const both = { image: true, file: true }
+  const imageOnly = { image: true, file: false }
+  const fileOnly = { image: false, file: true }
+
+  it('prefers the image flow for a declared image format', () => {
+    expect(attachmentKind({ type: 'image/png' }, both)).toBe('image')
+    expect(attachmentKind({ type: 'image/png' }, imageOnly)).toBe('image')
+  })
+
+  it('falls back to the file flow for images when only files are enabled', () => {
+    expect(attachmentKind({ type: 'image/png' }, fileOnly)).toBe('file')
+  })
+
+  it('treats everything else as a file when files are enabled', () => {
+    expect(attachmentKind({ type: 'application/pdf' }, both)).toBe('file')
+    expect(attachmentKind({ type: 'image/svg+xml' }, both)).toBe('file')
+    expect(attachmentKind({ type: '' }, both)).toBe('file')
+    expect(attachmentKind({ type: '' }, fileOnly)).toBe('file')
+  })
+
+  it('with images alone accepts untyped files for the server to sniff and rejects the rest', () => {
+    expect(attachmentKind({ type: '' }, imageOnly)).toBe('image')
+    expect(attachmentKind({ type: 'application/pdf' }, imageOnly)).toBeNull()
+    expect(attachmentKind({ type: 'image/svg+xml' }, imageOnly)).toBeNull()
+  })
+
+  it('accepts nothing when both flows are off', () => {
+    expect(attachmentKind({ type: 'image/png' }, { image: false, file: false })).toBeNull()
+    expect(attachmentKind({ type: '' }, { image: false, file: false })).toBeNull()
+  })
+})
+
+describe('extractFiles', () => {
+  const pdf = new File([new Uint8Array([1])], 'a.pdf', { type: 'application/pdf' })
+  const png = new File([new Uint8Array([1])], 'b.png', { type: 'image/png' })
+  const item = (file: File, isDirectory?: boolean) => ({
+    kind: 'file',
+    type: file.type,
+    getAsFile: () => file,
+    ...(isDirectory === undefined ? {} : { webkitGetAsEntry: () => ({ isDirectory }) }),
+  })
+
+  it('returns every file item whatever its type, and ignores string items', () => {
+    const transfer = {
+      items: [{ kind: 'string', type: 'text/plain', getAsFile: () => null }, item(pdf), item(png, false)],
+      files: [pdf, png],
+    } as unknown as DataTransfer
+
+    expect(extractFiles(transfer)).toEqual({ files: [pdf, png], skippedFolders: 0 })
+  })
+
+  it('leaves folders out and counts them', () => {
+    const folder = new File([], 'docs')
+    const transfer = { items: [item(folder, true), item(pdf, false)], files: [folder, pdf] } as unknown as DataTransfer
+
+    expect(extractFiles(transfer)).toEqual({ files: [pdf], skippedFolders: 1 })
+  })
+
+  it('falls back to the file list when there are no items', () => {
+    expect(extractFiles({ items: undefined, files: [pdf] } as unknown as DataTransfer)).toEqual({ files: [pdf], skippedFolders: 0 })
+  })
+
+  it('returns nothing for a missing payload or a text-only one', () => {
+    expect(extractFiles(null)).toEqual({ files: [], skippedFolders: 0 })
+    const text = { items: [{ kind: 'string', type: 'text/plain', getAsFile: () => null }], files: [] } as unknown as DataTransfer
+    expect(extractFiles(text)).toEqual({ files: [], skippedFolders: 0 })
+  })
+})
 
 describe('isNativePasteChord', () => {
   it('matches Ctrl+V and Ctrl+Shift+V on Linux/Windows', () => {
@@ -145,5 +215,29 @@ describe('textShouldWin', () => {
 
   it('is false when the clipboard cannot be read', () => {
     expect(textShouldWin({ getData: () => { throw new Error('denied') } } as unknown as DataTransfer, [png])).toBe(false)
+  })
+})
+
+describe('fileAttachmentProps', () => {
+  it('passes the flag and the cap from the features endpoint to the dialog props', () => {
+    expect(fileAttachmentProps({ terminalFileAttachment: true, terminalFileAttachmentMaxSizeMb: 40 }))
+      .toEqual({ fileAttachmentEnabled: true, fileAttachmentMaxSizeMb: 40 })
+    expect(fileAttachmentProps({ terminalFileAttachment: false, terminalFileAttachmentMaxSizeMb: 40 }))
+      .toEqual({ fileAttachmentEnabled: false, fileAttachmentMaxSizeMb: 40 })
+  })
+
+  it('stays off with the default cap when the server does not report the feature', () => {
+    const off = { fileAttachmentEnabled: false, fileAttachmentMaxSizeMb: DEFAULT_FILE_ATTACHMENT_MAX_SIZE_MB }
+    expect(fileAttachmentProps(null)).toEqual(off)
+    expect(fileAttachmentProps(undefined)).toEqual(off)
+    expect(fileAttachmentProps({})).toEqual(off)
+  })
+
+  it('never turns the feature on from a non-boolean value or accepts a useless cap', () => {
+    expect(fileAttachmentProps({ terminalFileAttachment: 'true' as unknown as boolean }).fileAttachmentEnabled).toBe(false)
+    expect(fileAttachmentProps({ terminalFileAttachment: true, terminalFileAttachmentMaxSizeMb: 0 }).fileAttachmentMaxSizeMb)
+      .toBe(DEFAULT_FILE_ATTACHMENT_MAX_SIZE_MB)
+    expect(fileAttachmentProps({ terminalFileAttachment: true, terminalFileAttachmentMaxSizeMb: null as unknown as number }).fileAttachmentMaxSizeMb)
+      .toBe(DEFAULT_FILE_ATTACHMENT_MAX_SIZE_MB)
   })
 })

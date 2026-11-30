@@ -38,6 +38,8 @@ Docker Web Handler provides an interactive terminal directly in the browser, all
 | `container.terminal.upload.image.path` | Directory inside the container for pasted/dropped images (runtime-editable) | `/tmp` |
 | `container.terminal.upload.image.path-template` | Text typed into the prompt after an upload; `{path}` is replaced (runtime-editable) | `{path}` |
 | `container.terminal.upload.image.max-size-mb` | Maximum size (MB) for pasted/dropped images | `10` |
+| `container.terminal.upload.attachment.enabled` | Enable pasting/dropping/attaching any file into the terminal (independent of file upload and of image attachments; runtime-editable) | `false` |
+| `container.terminal.upload.attachment.max-size-mb` | Maximum size (MB) for files attached to the terminal | `25` |
 
 All properties can be overridden via environment variables (e.g., `CONTAINER_TERMINAL_ENABLED=true`).
 
@@ -56,6 +58,8 @@ container.terminal.upload.default-path=/tmp
 container.terminal.upload.image.enabled=true
 container.terminal.upload.image.path=/tmp/attachments
 container.terminal.upload.image.max-size-mb=10
+container.terminal.upload.attachment.enabled=true
+container.terminal.upload.attachment.max-size-mb=25
 ```
 
 ---
@@ -161,6 +165,31 @@ Form fields:
 
 The server ignores the client-provided filename and MIME type. It detects the format from the file's leading bytes before writing anything to disk, generates a collision-safe name (`clip-<epoch-ms>-<random>.<ext>`), and copies the image into the image upload directory (`container.terminal.upload.image.path`, default `/tmp`, editable at runtime in the admin Settings tab). The size limit is `container.terminal.upload.image.max-size-mb`, independent of the general upload limit. Requires `container.terminal.upload.image.enabled=true`; the generic `container.terminal.upload.enabled` flag is not needed. Both flags can also be toggled at runtime in the admin Settings tab, where they are nested under "Container terminal enabled" and shown as inactive while the terminal is off.
 
+### Upload File Attachment
+
+```
+POST /api/containers/{containerId}/upload/attachment
+Content-Type: multipart/form-data
+
+Form fields:
+  - file: (binary) any file
+  - password: terminal password
+```
+
+**Response (success):**
+
+```json
+{ "filename": "report-3fa9c1b2.pdf", "remotePath": "/tmp", "path": "/tmp/report-3fa9c1b2.pdf" }
+```
+
+**Response (error):**
+
+```json
+{ "error": "File exceeds the maximum size of 25 MB." }
+```
+
+Accepts any format. The destination is not chosen by the caller: the file goes to the same attachments directory as images (`container.terminal.upload.image.path`), which is created on demand. The stored name is the client's own name reduced to `[A-Za-z0-9._-]` (any directory part is dropped, other characters become `_`, leading dots and dashes are removed, the extension is lower-cased) plus `-<random>` before the extension, so the path never needs shell quoting and two uploads of the same file never overwrite each other. The size limit is `container.terminal.upload.attachment.max-size-mb`. Requires `container.terminal.upload.attachment.enabled=true` (or the runtime setting "Terminal file attachments"); neither the generic upload flag nor the image flag is needed.
+
 ---
 
 ## Audit Trail
@@ -172,6 +201,7 @@ Terminal activity is written to the application audit log (visible in the admin 
 | `TERMINAL_OPEN` | container name | `id=<container id>, ip=<client ip>` |
 | `TERMINAL_UPLOAD` | container name | `id=<container id>, file=<name>, size=<bytes> bytes, path=<destination dir>` |
 | `TERMINAL_IMAGE_UPLOAD` | container name | same shape; `file` is the server-generated `clip-…` name |
+| `TERMINAL_ATTACHMENT_UPLOAD` | container name | same shape; `file` is the stored name (sanitized original name plus suffix) |
 
 Entries carry the acting user and their tenant. Only successful uploads are recorded: rejected passwords are already throttled by the terminal password rate limiter, and logging every refused request would let a caller flood the trail.
 
@@ -229,9 +259,32 @@ Plain-text pastes are not intercepted and behave as before. When the clipboard c
 
 **Keyboard shortcuts:** xterm.js normally turns Ctrl+V into the `^V` control character on Linux and Windows, so no browser paste happens. While image attachments are enabled, the dialog hands the platform's native paste chord (Ctrl+V or Ctrl+Shift+V on Linux/Windows, ⌘V on macOS) back to the browser, so both images and text paste with Ctrl+V; the `^V` keystroke (readline quoted-insert, vim visual block) is then not delivered to the shell on Linux/Windows. With the feature disabled the terminal keeps stock xterm behavior. Held-down chords are not auto-repeated into multiple pastes. Shift+Insert and middle-click keep their browser-default behavior.
 
-**Dropping other files:** dropping a non-image file on the terminal is swallowed with an "unsupported format" notice; it never navigates the tab away. An upload that is still running when the dialog is closed is aborted and discarded, so no orphan file is written and its path can never be typed into a different container's prompt, and a result that arrives after the terminal disconnected is still shown so the file can be reused after reconnecting. Unsupported formats and oversized images show an error strip instead of uploading. Attachments are regular files in the container and are not removed automatically; the default directory is `/tmp`, so they are discarded with the container. Admins can point the directory elsewhere (for example `/workspace/attachments`) in the Settings tab, where the path sits under "Image attachments enabled" and is shown as inactive while that flag is off; the value must be an absolute path without `..`.
+**Dropping other files:** dropping a non-image file on the terminal is swallowed with an "unsupported format" notice; it never navigates the tab away. An upload that is still running when the dialog is closed is aborted and discarded, so no orphan file is written and its path can never be typed into a different container's prompt, and a result that arrives after the terminal disconnected is still shown so the file can be reused after reconnecting. Unsupported formats and oversized images show an error strip instead of uploading. Attachments are regular files in the container and are not removed automatically; the default directory is `/tmp`, so they are discarded with the container. Admins can point the directory elsewhere (for example `/workspace/attachments`) in the Settings tab; the path and the template sit directly under "Container terminal enabled" because image and file attachments share them. The value must be an absolute path without `..`.
 
 **Integrating with a REPL:** the tool running in the terminal receives only the path as text. It is responsible for detecting image paths in the user's message, reading the files, and passing them to the model as image content.
+
+### File Attachments
+
+When `container.terminal.upload.attachment.enabled=true`, the same gesture works for any file, not only images: a PDF, a log, a CSV, source code, an archive. This is meant for AI agents and other tools running in the terminal that can read a file once they are given its path.
+
+1. Paste a file copied in the file manager (**Ctrl+V** / **⌘V**), drag one or more files onto the terminal, or click the **paperclip** button in the action bar and pick the files
+2. The progress strip shows each upload
+3. On success the file's path (e.g. `/tmp/report-3fa9c1b2.pdf`) is typed into the prompt, using the same template as images
+
+Files are stored in the same attachments directory as images, under their own name plus a random suffix (see the API section for the naming rules). Several files are uploaded one at a time and their paths are typed in the same order.
+
+**Images and files together:** with both flags on, PNG, JPEG, GIF and WebP files keep going through the image flow (format checked by content, generated `clip-…` name, image size limit) and everything else goes through the file flow. With only file attachments on, images are sent as plain files and keep their names. With only image attachments on, nothing changes: other files are refused.
+
+**Folders** cannot be attached; dropping one shows a notice. Compress it first, or attach its files.
+
+**Limits and safety:** the size limit is `container.terminal.upload.attachment.max-size-mb` (default 25), checked in the browser before the upload and by the server while streaming. The user never chooses the destination, and the stored name cannot carry a path. Files are not scanned or restricted by type: whoever can attach a file already has a shell in that container. As with images, attachments are not removed automatically.
+
+The paste shortcut hand-off described above is active while either image or file attachments are enabled.
+
+### Limits shared by the upload endpoints
+
+- All three upload endpoints answer `403` while `container.terminal.enabled` is off, even if their own flag is on.
+- The whole request body is capped at the endpoint's size limit plus 1 MB for the multipart framing. A larger request is refused with `413` and `{ "error": "Upload exceeds the maximum size of N MB." }` before the body is parsed; a body sent without `Content-Length` is cut off as soon as it passes the cap. The per-file check (`400`, "exceeds the maximum size") still applies inside that envelope.
 
 ---
 
@@ -241,15 +294,17 @@ Plain-text pastes are not intercepted and behave as before. When the clipboard c
 
 - **`ContainerTerminalEndpoint`** (`@ServerEndpoint`) — WebSocket endpoint that creates a Docker exec session, streams I/O, and manages the session lifecycle
 - **`DockerTerminalAdapter`** — Implements `DockerTerminalPort`; creates exec sessions via docker-java, manages piped I/O streams with virtual threads, handles shell fallback
-- **`DockerTerminalPort`** — Port interface defining `createExecSession`, `startExecSession`, `resizeExec`, `isContainerRunning`, and `copyFileToContainer` (which creates a missing destination directory on demand and throws `DirectoryCreationException` when it cannot)
+- **`DockerTerminalPort`** — Port interface defining `createExecSession`, `startExecSession`, `resizeExec`, `isContainerRunning`, and `copyFileToContainer` (with `createMissingDirectory=true`, used only for the administrator-configured attachments path, missing parent directories are created by the Engine while it extracts the archive)
 - **`TerminalSessionManager`** — Tracks active WebSocket sessions, enforces max-sessions limit, schedules hourly idle-timeout cleanup
-- **`ContainerFileUploadController`** — REST endpoints for multipart file upload and image attachments; validates inputs, streams to temp file, copies to container via `copyArchiveToContainerCmd`
+- **`ContainerFileUploadController`** — REST endpoints for multipart file upload, image attachments and file attachments; validates inputs, streams to temp file, copies to container via `copyArchiveToContainerCmd`
+- **`TerminalUploadSizeFilter`** — Request filter that caps the body of the upload endpoints at their own limit before RESTEasy spools the multipart parts to disk (the server-wide body limit is sized for database dumps)
 - **`ImageSignature`** — Detects PNG/JPEG/GIF/WebP from magic bytes so image attachments are validated by content, not by client-provided MIME type
+- **`AttachmentFilename`** — Builds the stored name of a file attachment: sanitized client name plus a unique suffix
 - **`RequestStash`** — Stores terminal tickets with 5-minute TTL and automatic eviction
 
 ### Frontend
 
-- **`ContainerTerminalDialog`** — xterm.js-based terminal with WebSocket connection, theme support, resize observer, collapsible file upload panel, and paste/drop image attachment handling
+- **`ContainerTerminalDialog`** — xterm.js-based terminal with WebSocket connection, theme support, resize observer, collapsible file upload panel, and paste/drop/attach handling for image and file attachments
 - **`terminalAttachments.ts`** — `extractImageFiles()` pulls image files out of a paste/drop `DataTransfer`; `isSupportedImage()` checks the accepted MIME types
 - **`useTerminalAuth`** — Hook managing the password dialog flow, ticket acquisition, and retaining `containerId`/`password` for file upload auth
 - **`terminalService.ts`** — `authorizeTerminal()` for ticket acquisition, `connectTerminal()` for WebSocket connection, `uploadFileToContainer()` and `uploadImageToContainer()` for XHR-based uploads with progress

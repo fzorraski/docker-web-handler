@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+### Terminal file attachments
+
+Paste, drop or pick any file in the container terminal (not only images) and
+its path inside the container is typed into the prompt, so an AI agent running
+there can read a PDF, a log or a source file in one gesture.
+Docs: [docs/container-terminal.md](docs/container-terminal.md#file-attachments)
+
+**Added**
+
+- `POST /api/containers/{id}/upload/attachment`: accepts any format, stores the
+  file in the attachments directory under its own sanitized name plus a random
+  suffix, and returns the full path. Size limit:
+  `container.terminal.upload.attachment.max-size-mb` (default 25).
+- Runtime setting "Terminal file attachments"
+  (`container.terminal.upload.attachment.enabled`, default off), independent of
+  the generic upload and of image attachments. New column
+  `runtime_settings.terminal_file_attachment_enabled` (migration V13).
+- Paperclip button in the terminal action bar to pick one or more files.
+- Audit entry `TERMINAL_ATTACHMENT_UPLOAD`.
+
+**Changed**
+
+- The attachments path and the path template now serve images and files. In
+  the Settings tab they sit directly under "Container terminal enabled"
+  instead of under the image flag.
+- With file attachments on, non-image files dropped on the terminal are
+  uploaded instead of refused; dropping a folder shows a notice.
+
+**Security**
+
+- The three terminal upload endpoints (`/upload`, `/upload/image`,
+  `/upload/attachment`) now refuse every request while the container terminal
+  itself is disabled, whatever their own flag says.
+- Their request body is capped at the endpoint's own size limit before it is
+  parsed (HTTP 413). Before, the server accepted and spooled to disk anything
+  up to the global 5 GB limit and only then answered "too large".
+
+**Fixed**
+
+- A semicolon in an uploaded file name no longer cuts the name (and its
+  extension) at that point.
+
 ### Terminal image attachments
 
 Paste or drop an image into the container terminal and its path inside the

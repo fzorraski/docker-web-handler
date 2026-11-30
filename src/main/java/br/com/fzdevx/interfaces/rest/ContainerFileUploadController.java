@@ -5,6 +5,7 @@ import br.com.fzdevx.application.port.DockerTerminalPort;
 import br.com.fzdevx.application.port.DockerTerminalPort.ContainerRuntimeInfo;
 import br.com.fzdevx.domain.model.auth.Permission;
 import br.com.fzdevx.infrastructure.config.PasswordValidationService;
+import br.com.fzdevx.domain.shared.AttachmentFilename;
 import br.com.fzdevx.domain.shared.ImageSignature;
 import br.com.fzdevx.domain.shared.InputValidator;
 import io.quarkus.logging.Log;
@@ -26,6 +27,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @jakarta.ws.rs.Path("/containers")
 @RequiresPermission(Permission.TERMINAL_ACCESS)
@@ -56,7 +59,16 @@ public class ContainerFileUploadController {
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     @Produces(MediaType.APPLICATION_JSON)
     public Response uploadFile(@PathParam("containerId") String containerId, MultipartFormDataInput input) {
-        if (!runtimeSettings.isTerminalUploadEnabled()) {
+        try {
+            return handleUpload(containerId, input);
+        } finally {
+            // Releases the temp files RESTEasy spooled the parts to, instead of waiting for GC.
+            input.close();
+        }
+    }
+
+    private Response handleUpload(String containerId, MultipartFormDataInput input) {
+        if (!terminalFeatureOn(runtimeSettings.isTerminalUploadEnabled())) {
             return error(Response.Status.FORBIDDEN, "File upload to container is disabled.");
         }
         Map<String, List<InputPart>> form = formOf(input);
@@ -103,7 +115,16 @@ public class ContainerFileUploadController {
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     @Produces(MediaType.APPLICATION_JSON)
     public Response uploadImage(@PathParam("containerId") String containerId, MultipartFormDataInput input) {
-        if (!runtimeSettings.isTerminalImageUploadEnabled()) {
+        try {
+            return handleImage(containerId, input);
+        } finally {
+            // Releases the temp files RESTEasy spooled the parts to, instead of waiting for GC.
+            input.close();
+        }
+    }
+
+    private Response handleImage(String containerId, MultipartFormDataInput input) {
+        if (!terminalFeatureOn(runtimeSettings.isTerminalImageUploadEnabled())) {
             return error(Response.Status.FORBIDDEN, "Image attachments in the terminal are disabled.");
         }
         Map<String, List<InputPart>> form = formOf(input);
@@ -111,11 +132,8 @@ public class ContainerFileUploadController {
         if (preflight.rejection() != null) return preflight.rejection();
 
         String attachmentsPath = runtimeSettings.getTerminalImageUploadPath();
-        Optional<String> dirError = InputValidator.validateContainerPath(attachmentsPath);
-        if (dirError.isPresent()) {
-            Log.errorf("Invalid terminal image upload path '%s': %s", attachmentsPath, dirError.get());
-            return error(Response.Status.INTERNAL_SERVER_ERROR, "Attachments path is misconfigured on the server.");
-        }
+        Response misconfigured = rejectInvalidAttachmentsPath(attachmentsPath);
+        if (misconfigured != null) return misconfigured;
 
         InputPart filePart = filePart(form);
         if (filePart == null) {
@@ -140,6 +158,70 @@ public class ContainerFileUploadController {
             Log.errorf("Image upload to container failed: %s", e.getMessage());
             return error(Response.Status.INTERNAL_SERVER_ERROR, "Image upload failed. Please try again.");
         }
+    }
+
+    /**
+     * Uploads any pasted/dropped/picked file as a terminal attachment. Like the image endpoint,
+     * the server chooses the directory (the same attachments path) and returns the full path
+     * for the UI to type into the prompt; unlike it, every format is accepted and the stored
+     * name keeps the client's own, sanitized and made unique by {@link AttachmentFilename}.
+     */
+    @POST
+    @jakarta.ws.rs.Path("/{containerId}/upload/attachment")
+    @Consumes(MediaType.MULTIPART_FORM_DATA)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response uploadAttachment(@PathParam("containerId") String containerId, MultipartFormDataInput input) {
+        try {
+            return handleAttachment(containerId, input);
+        } finally {
+            // Releases the temp files RESTEasy spooled the parts to, instead of waiting for GC.
+            input.close();
+        }
+    }
+
+    private Response handleAttachment(String containerId, MultipartFormDataInput input) {
+        if (!terminalFeatureOn(runtimeSettings.isTerminalFileAttachmentEnabled())) {
+            return error(Response.Status.FORBIDDEN, "File attachments in the terminal are disabled.");
+        }
+        Map<String, List<InputPart>> form = formOf(input);
+        Preflight preflight = validateRequest(containerId, form);
+        if (preflight.rejection() != null) return preflight.rejection();
+
+        String attachmentsPath = runtimeSettings.getTerminalImageUploadPath();
+        Response misconfigured = rejectInvalidAttachmentsPath(attachmentsPath);
+        if (misconfigured != null) return misconfigured;
+
+        InputPart filePart = filePart(form);
+        if (filePart == null) {
+            return error(Response.Status.BAD_REQUEST, "No file provided.");
+        }
+        String filename = AttachmentFilename.forUpload(extractFilename(filePart), randomSuffix());
+        int maxSizeMb = runtimeSettings.getTerminalFileAttachmentMaxSizeMb();
+
+        try (InputStream body = filePart.getBody(InputStream.class, null)) {
+            // The destination is administrator-configured, so creating missing parents on first use is safe.
+            return stageAndCopy(containerId, preflight.containerName(), body, filename, attachmentsPath, maxSizeMb,
+                    true, "TERMINAL_ATTACHMENT_UPLOAD", "File", Map.of("path", joinPath(attachmentsPath, filename)));
+        } catch (IOException e) {
+            Log.errorf("File attachment upload to container failed: %s", e.getMessage());
+            return error(Response.Status.INTERNAL_SERVER_ERROR, "File upload failed. Please try again.");
+        }
+    }
+
+    /**
+     * Every upload here is a terminal feature: its own flag counts only while the terminal
+     * itself is enabled, exactly as the Settings tab presents it.
+     */
+    private boolean terminalFeatureOn(boolean featureFlag) {
+        return featureFlag && runtimeSettings.isTerminalEnabled();
+    }
+
+    /** The attachments path is validated when it is set, but a bad property default only shows up here. */
+    private static Response rejectInvalidAttachmentsPath(String attachmentsPath) {
+        Optional<String> dirError = InputValidator.validateContainerPath(attachmentsPath);
+        if (dirError.isEmpty()) return null;
+        Log.errorf("Invalid terminal attachments path '%s': %s", attachmentsPath, dirError.get());
+        return error(Response.Status.INTERNAL_SERVER_ERROR, "Attachments path is misconfigured on the server.");
     }
 
     /**
@@ -272,16 +354,19 @@ public class ContainerFileUploadController {
         }
     }
 
-    private static String extractFilename(InputPart part) {
+    /** {@code filename="..."} or bare {@code filename=...}; never the RFC 5987 {@code filename*=} form. */
+    private static final Pattern FILENAME_PARAM =
+            Pattern.compile("(?i)(?:^|;)\\s*filename\\s*=\\s*(?:\"([^\"]*)\"|([^;]*))");
+
+    /**
+     * The client's filename from the part's Content-Disposition. Quote-aware: a name such as
+     * {@code report;final.pdf} must not be cut at the semicolon.
+     */
+    static String extractFilename(InputPart part) {
         String contentDisposition = part.getHeaders() != null ? part.getHeaders().getFirst("Content-Disposition") : null;
         if (contentDisposition == null) return null;
-        for (String s : contentDisposition.split(";")) {
-            String trimmed = s.trim();
-            if (trimmed.startsWith("filename")) {
-                String[] kv = trimmed.split("=", 2);
-                return kv.length == 2 ? kv[1].trim().replace("\"", "") : null;
-            }
-        }
-        return null;
+        Matcher m = FILENAME_PARAM.matcher(contentDisposition);
+        if (!m.find()) return null;
+        return m.group(1) != null ? m.group(1) : m.group(2).trim();
     }
 }

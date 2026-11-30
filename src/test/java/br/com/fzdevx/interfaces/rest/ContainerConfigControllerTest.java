@@ -263,6 +263,17 @@ class ContainerConfigControllerTest {
         assertEquals(false, features.get("terminalPasswordRequired"));
     }
 
+    @Test
+    void getFeatures_reportsTerminalFileAttachmentFlagAndLimit() {
+        when(runtimeSettings.isTerminalFileAttachmentEnabled()).thenReturn(true);
+        when(runtimeSettings.getTerminalFileAttachmentMaxSizeMb()).thenReturn(25);
+
+        Map<String, Object> features = controller.getFeatures();
+
+        assertEquals(true, features.get("terminalFileAttachment"));
+        assertEquals(25, features.get("terminalFileAttachmentMaxSizeMb"));
+    }
+
     // ---- getMemoryLimitMaxMb ----
 
     @Test

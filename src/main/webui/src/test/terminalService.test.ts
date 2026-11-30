@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { uploadImageToContainer, uploadFileToContainer } from '../services/terminalService'
+import { uploadAttachmentToContainer, uploadImageToContainer, uploadFileToContainer } from '../services/terminalService'
 
 class FakeXhr {
   static instances: FakeXhr[] = []
@@ -75,6 +75,37 @@ describe('uploadImageToContainer', () => {
     const result = await uploadImageToContainer('abc123', new Blob([]), 'secret')
 
     expect(result).toEqual({ success: false, error: 'Upload failed' })
+  })
+})
+
+describe('uploadAttachmentToContainer', () => {
+  it('posts the file under its own name to the attachment endpoint and returns the container path', async () => {
+    FakeXhr.respondWith = {
+      status: 200,
+      body: JSON.stringify({ filename: 'report-ab12cd34.pdf', remotePath: '/tmp/attachments', path: '/tmp/attachments/report-ab12cd34.pdf' }),
+    }
+    const file = new File(['x'], 'report.pdf', { type: 'application/pdf' })
+    const progress = vi.fn()
+
+    const result = await uploadAttachmentToContainer('abc123', file, 'secret', progress)
+
+    expect(result).toEqual({
+      success: true, filename: 'report-ab12cd34.pdf', remotePath: '/tmp/attachments', path: '/tmp/attachments/report-ab12cd34.pdf',
+    })
+    const xhr = FakeXhr.instances[0]
+    expect(xhr.url).toBe('/api/containers/abc123/upload/attachment')
+    expect(xhr.sent?.get('password')).toBe('secret')
+    expect((xhr.sent?.get('file') as File).name).toBe('report.pdf')
+    expect(xhr.sent?.has('remotePath')).toBe(false)
+    expect(progress).toHaveBeenCalledWith(50)
+  })
+
+  it('surfaces the backend error message on failure', async () => {
+    FakeXhr.respondWith = { status: 400, body: JSON.stringify({ error: 'File exceeds the maximum size of 25 MB.' }) }
+
+    const result = await uploadAttachmentToContainer('abc123', new File(['x'], 'a.bin'), 'secret')
+
+    expect(result).toEqual({ success: false, error: 'File exceeds the maximum size of 25 MB.' })
   })
 })
 

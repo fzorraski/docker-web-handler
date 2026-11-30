@@ -57,9 +57,12 @@ class ContainerFileUploadControllerTest {
         controller.containerTenantGuard = br.com.fzdevx.infrastructure.docker.TestContainerTenantGuard.passthrough();
         when(runtimeSettings.getTerminalImageUploadPath()).thenReturn(ATTACHMENTS_PATH);
         when(runtimeSettings.getTerminalImageMaxSizeMb()).thenReturn(10);
+        when(runtimeSettings.isTerminalEnabled()).thenReturn(true);
         when(runtimeSettings.isTerminalUploadEnabled()).thenReturn(true);
         when(runtimeSettings.getTerminalUploadMaxSizeMb()).thenReturn(100);
         when(runtimeSettings.isTerminalImageUploadEnabled()).thenReturn(true);
+        when(runtimeSettings.isTerminalFileAttachmentEnabled()).thenReturn(true);
+        when(runtimeSettings.getTerminalFileAttachmentMaxSizeMb()).thenReturn(25);
     }
 
     // ---- Feature disabled ----
@@ -605,6 +608,267 @@ class ContainerFileUploadControllerTest {
         Path tempFile = pathCaptor.getValue();
         assertFalse(Files.exists(tempFile), "Temp image should be deleted after upload");
         assertFalse(Files.exists(tempFile.getParent()), "Temp directory should be deleted after upload");
+    }
+
+    // ---- File attachments (any file, server-chosen directory) ----
+
+    @Test
+    void uploadAttachment_disabled_returnsForbidden() {
+        when(runtimeSettings.isTerminalFileAttachmentEnabled()).thenReturn(false);
+
+        Response response = controller.uploadAttachment(VALID_CONTAINER_ID, mock(MultipartFormDataInput.class));
+
+        assertEquals(403, response.getStatus());
+        verifyNoInteractions(dockerTerminalPort);
+    }
+
+    @Test
+    void uploadAttachment_worksWithoutUploadAndImageFlags() throws Exception {
+        when(runtimeSettings.isTerminalUploadEnabled()).thenReturn(false);
+        when(runtimeSettings.isTerminalImageUploadEnabled()).thenReturn(false);
+        MultipartFormDataInput input = mockAttachmentForm(VALID_PASSWORD, "report.pdf", new byte[]{1, 2, 3});
+        allowRunningContainer();
+
+        assertEquals(200, controller.uploadAttachment(VALID_CONTAINER_ID, input).getStatus());
+    }
+
+    @Test
+    void uploadImage_ignoresFileAttachmentFlag() throws Exception {
+        when(runtimeSettings.isTerminalFileAttachmentEnabled()).thenReturn(false);
+        allowRunningContainer();
+
+        assertEquals(200, controller.uploadImage(VALID_CONTAINER_ID, mockImageForm(VALID_PASSWORD, PNG_HEADER)).getStatus());
+    }
+
+    @Test
+    void uploadAttachment_invalidContainerId_returnsBadRequest() {
+        assertEquals(400, controller.uploadAttachment("not-hex!", mock(MultipartFormDataInput.class)).getStatus());
+    }
+
+    @Test
+    void uploadAttachment_invalidPassword_returnsForbidden() throws Exception {
+        MultipartFormDataInput input = mockAttachmentForm("wrong", "report.pdf", new byte[]{1});
+        when(passwordValidationService.validateTerminalPassword("wrong")).thenReturn(false);
+
+        assertEquals(403, controller.uploadAttachment(VALID_CONTAINER_ID, input).getStatus());
+        verify(dockerTerminalPort, never()).copyFileToContainer(any(), any(), any(), anyBoolean());
+    }
+
+    @Test
+    void uploadAttachment_containerNotRunning_returnsBadRequest() throws Exception {
+        MultipartFormDataInput input = mockAttachmentForm(VALID_PASSWORD, "report.pdf", new byte[]{1});
+        when(passwordValidationService.validateTerminalPassword(VALID_PASSWORD)).thenReturn(true);
+        when(dockerTerminalPort.inspectContainer(VALID_CONTAINER_ID)).thenReturn(STOPPED);
+
+        Response response = controller.uploadAttachment(VALID_CONTAINER_ID, input);
+
+        assertEquals(400, response.getStatus());
+        assertErrorContains(response, "not running");
+    }
+
+    @Test
+    void uploadAttachment_noFile_returnsBadRequest() throws Exception {
+        MultipartFormDataInput input = mock(MultipartFormDataInput.class);
+        InputPart passwordPart = mockStringPart(VALID_PASSWORD);
+        when(input.getFormDataMap()).thenReturn(Map.of("password", List.of(passwordPart)));
+        allowRunningContainer();
+
+        Response response = controller.uploadAttachment(VALID_CONTAINER_ID, input);
+
+        assertEquals(400, response.getStatus());
+        assertErrorContains(response, "no file");
+    }
+
+    @Test
+    void uploadAttachment_misconfiguredAttachmentsPath_returns500() throws Exception {
+        when(runtimeSettings.getTerminalImageUploadPath()).thenReturn("relative/dir");
+        MultipartFormDataInput input = mockAttachmentForm(VALID_PASSWORD, "report.pdf", new byte[]{1});
+        allowRunningContainer();
+
+        Response response = controller.uploadAttachment(VALID_CONTAINER_ID, input);
+
+        assertEquals(500, response.getStatus());
+        assertErrorContains(response, "misconfigured");
+        verify(dockerTerminalPort, never()).copyFileToContainer(any(), any(), any(), anyBoolean());
+    }
+
+    @Test
+    void uploadAttachment_exceedsAttachmentLimit_returnsBadRequest() throws Exception {
+        when(runtimeSettings.getTerminalFileAttachmentMaxSizeMb()).thenReturn(1);
+        MultipartFormDataInput input = mockAttachmentForm(VALID_PASSWORD, "big.bin", new byte[1024 * 1024 + 1]);
+        allowRunningContainer();
+
+        Response response = controller.uploadAttachment(VALID_CONTAINER_ID, input);
+
+        assertEquals(400, response.getStatus());
+        assertErrorContains(response, "maximum size of 1 MB");
+        verify(dockerTerminalPort, never()).copyFileToContainer(any(), any(), any(), anyBoolean());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void uploadAttachment_valid_keepsNameAddsSuffixAndReturnsFullPath() throws Exception {
+        MultipartFormDataInput input = mockAttachmentForm(VALID_PASSWORD, "Relatório final.PDF", "abcde".getBytes());
+        allowRunningContainer();
+        ArgumentCaptor<Path> pathCaptor = ArgumentCaptor.forClass(Path.class);
+
+        Response response = controller.uploadAttachment(VALID_CONTAINER_ID, input);
+
+        assertEquals(200, response.getStatus());
+        Map<String, String> entity = (Map<String, String>) response.getEntity();
+        String filename = entity.get("filename");
+        assertTrue(filename.matches("Relat_rio_final-[0-9a-f]{8}\\.pdf"), filename);
+        assertEquals(ATTACHMENTS_PATH, entity.get("remotePath"));
+        assertEquals(ATTACHMENTS_PATH + "/" + filename, entity.get("path"));
+        // Admin-configured directory: missing parents may be created, as for images.
+        verify(dockerTerminalPort).copyFileToContainer(eq(VALID_CONTAINER_ID), pathCaptor.capture(), eq(ATTACHMENTS_PATH), eq(true));
+        assertEquals(filename, pathCaptor.getValue().getFileName().toString());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void uploadAttachment_pathInClientName_neverLeavesTheAttachmentsDirectory() throws Exception {
+        MultipartFormDataInput input = mockAttachmentForm(VALID_PASSWORD, "../../etc/passwd", new byte[]{1});
+        allowRunningContainer();
+
+        Response response = controller.uploadAttachment(VALID_CONTAINER_ID, input);
+
+        assertEquals(200, response.getStatus());
+        String filename = ((Map<String, String>) response.getEntity()).get("filename");
+        assertTrue(filename.matches("passwd-[0-9a-f]{8}"), filename);
+        verify(dockerTerminalPort).copyFileToContainer(any(), any(), eq(ATTACHMENTS_PATH), eq(true));
+    }
+
+    @Test
+    void uploadAttachment_twoUploadsOfTheSameFile_getDifferentNames() throws Exception {
+        allowRunningContainer();
+
+        Response first = controller.uploadAttachment(VALID_CONTAINER_ID, mockAttachmentForm(VALID_PASSWORD, "a.log", new byte[]{1}));
+        Response second = controller.uploadAttachment(VALID_CONTAINER_ID, mockAttachmentForm(VALID_PASSWORD, "a.log", new byte[]{1}));
+
+        assertNotEquals(((Map<?, ?>) first.getEntity()).get("path"), ((Map<?, ?>) second.getEntity()).get("path"));
+    }
+
+    @Test
+    void uploadAttachment_copyThrows_returns500AndCleansUp() throws Exception {
+        MultipartFormDataInput input = mockAttachmentForm(VALID_PASSWORD, "report.pdf", new byte[]{1});
+        allowRunningContainer();
+        ArgumentCaptor<Path> pathCaptor = ArgumentCaptor.forClass(Path.class);
+        doThrow(new RuntimeException("Docker error")).when(dockerTerminalPort)
+                .copyFileToContainer(any(), pathCaptor.capture(), any(), anyBoolean());
+
+        Response response = controller.uploadAttachment(VALID_CONTAINER_ID, input);
+
+        assertEquals(500, response.getStatus());
+        assertFalse(Files.exists(pathCaptor.getValue()), "Temp file should be deleted after a failed upload");
+        assertFalse(Files.exists(pathCaptor.getValue().getParent()), "Temp directory should be deleted after a failed upload");
+        verifyNoInteractions(auditLogger);
+    }
+
+    @Test
+    void uploadAttachment_rateLimited_propagatesToExceptionMapper() throws Exception {
+        MultipartFormDataInput input = mockAttachmentForm(VALID_PASSWORD, "report.pdf", new byte[]{1});
+        when(passwordValidationService.validateTerminalPassword(any()))
+                .thenThrow(new br.com.fzdevx.domain.exception.RateLimitedException(30));
+
+        assertThrows(br.com.fzdevx.domain.exception.RateLimitedException.class,
+                () -> controller.uploadAttachment(VALID_CONTAINER_ID, input));
+    }
+
+    @Test
+    void uploadAttachment_valid_writesAuditEntryWithStoredName() throws Exception {
+        MultipartFormDataInput input = mockAttachmentForm(VALID_PASSWORD, "server.log", "abcde".getBytes());
+        allowRunningContainer();
+
+        Response response = controller.uploadAttachment(VALID_CONTAINER_ID, input);
+
+        @SuppressWarnings("unchecked")
+        String filename = ((Map<String, String>) response.getEntity()).get("filename");
+        verify(auditLogger).log("TERMINAL_ATTACHMENT_UPLOAD", CONTAINER_NAME,
+                "id=" + VALID_CONTAINER_ID + ", file=" + filename + ", size=5 bytes, path=" + ATTACHMENTS_PATH);
+    }
+
+    // ---- Terminal switched off: no upload endpoint may work on its own flag ----
+
+    @Test
+    void everyUpload_terminalDisabled_returnsForbiddenWithoutTouchingTheContainer() throws Exception {
+        when(runtimeSettings.isTerminalEnabled()).thenReturn(false);
+
+        assertEquals(403, controller.uploadFile(VALID_CONTAINER_ID, mock(MultipartFormDataInput.class)).getStatus());
+        assertEquals(403, controller.uploadImage(VALID_CONTAINER_ID, mock(MultipartFormDataInput.class)).getStatus());
+        assertEquals(403, controller.uploadAttachment(VALID_CONTAINER_ID, mock(MultipartFormDataInput.class)).getStatus());
+        verifyNoInteractions(dockerTerminalPort);
+    }
+
+    // ---- Multipart input is always released ----
+
+    @Test
+    void everyUpload_closesTheMultipartInput() throws Exception {
+        allowRunningContainer();
+        MultipartFormDataInput ok = mockAttachmentForm(VALID_PASSWORD, "a.log", new byte[]{1});
+        MultipartFormDataInput rejected = mockAttachmentForm("wrong", "a.log", new byte[]{1});
+        MultipartFormDataInput file = mockForm(VALID_PASSWORD, VALID_REMOTE_PATH, "a.txt", new byte[]{1});
+        MultipartFormDataInput image = mockImageForm(VALID_PASSWORD, PNG_HEADER);
+
+        controller.uploadAttachment(VALID_CONTAINER_ID, ok);
+        controller.uploadAttachment(VALID_CONTAINER_ID, rejected);
+        controller.uploadFile(VALID_CONTAINER_ID, file);
+        controller.uploadImage(VALID_CONTAINER_ID, image);
+
+        verify(ok).close();
+        verify(rejected).close();
+        verify(file).close();
+        verify(image).close();
+    }
+
+    // ---- Filename parsing ----
+
+    @Test
+    void uploadAttachment_semicolonInTheName_keepsTheWholeNameAndExtension() throws Exception {
+        allowRunningContainer();
+        MultipartFormDataInput input = mockAttachmentForm(VALID_PASSWORD, "report;final.pdf", new byte[]{1});
+
+        Response response = controller.uploadAttachment(VALID_CONTAINER_ID, input);
+
+        assertEquals(200, response.getStatus());
+        @SuppressWarnings("unchecked")
+        String filename = ((Map<String, String>) response.getEntity()).get("filename");
+        assertTrue(filename.matches("report_final-[0-9a-f]{8}\\.pdf"), filename);
+    }
+
+    @Test
+    void extractFilename_handlesQuotedBareAndExtendedForms() {
+        assertEquals("a;b.txt", ContainerFileUploadController.extractFilename(partWithDisposition("form-data; name=\"file\"; filename=\"a;b.txt\"")));
+        assertEquals("plain.txt", ContainerFileUploadController.extractFilename(partWithDisposition("form-data; name=file; filename=plain.txt")));
+        assertEquals("x.txt", ContainerFileUploadController.extractFilename(partWithDisposition("form-data; name=\"file\"; FileName = \"x.txt\"; size=3")));
+        // filename*= is another parameter: only the plain one is read
+        assertEquals("fallback.txt", ContainerFileUploadController.extractFilename(
+                partWithDisposition("form-data; name=\"file\"; filename*=UTF-8''%C3%A7.txt; filename=\"fallback.txt\"")));
+        assertNull(ContainerFileUploadController.extractFilename(partWithDisposition("form-data; name=\"file\"")));
+    }
+
+    private static InputPart partWithDisposition(String value) {
+        InputPart part = mock(InputPart.class);
+        MultivaluedHashMap<String, String> headers = new MultivaluedHashMap<>();
+        headers.putSingle("Content-Disposition", value);
+        when(part.getHeaders()).thenReturn(headers);
+        return part;
+    }
+
+    private void allowRunningContainer() {
+        when(passwordValidationService.validateTerminalPassword(VALID_PASSWORD)).thenReturn(true);
+        when(dockerTerminalPort.inspectContainer(VALID_CONTAINER_ID)).thenReturn(RUNNING);
+    }
+
+    private MultipartFormDataInput mockAttachmentForm(String password, String filename, byte[] content) throws Exception {
+        MultipartFormDataInput input = mock(MultipartFormDataInput.class);
+        InputPart passwordPart = mockStringPart(password);
+        InputPart filePart = mockFilePart(filename, content);
+        when(input.getFormDataMap()).thenReturn(Map.of(
+                "password", List.of(passwordPart),
+                "file", List.of(filePart)
+        ));
+        return input;
     }
 
     private MultipartFormDataInput mockImageForm(String password, byte[] content) throws Exception {

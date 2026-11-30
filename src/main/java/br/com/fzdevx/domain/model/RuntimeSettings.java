@@ -16,6 +16,7 @@ public class RuntimeSettings {
     private Boolean terminalImageUploadEnabled;
     private String terminalImageUploadPath;
     private String terminalImagePathTemplate;
+    private Boolean terminalFileAttachmentEnabled;
     private Boolean logAnalyzerEnabled;
     private Integer sessionTimeoutMinutes;
     private Integer auditRetentionDays;
@@ -43,6 +44,9 @@ public class RuntimeSettings {
 
     public String getTerminalImagePathTemplate() { return terminalImagePathTemplate; }
     public void setTerminalImagePathTemplate(String terminalImagePathTemplate) { this.terminalImagePathTemplate = terminalImagePathTemplate; }
+
+    public Boolean getTerminalFileAttachmentEnabled() { return terminalFileAttachmentEnabled; }
+    public void setTerminalFileAttachmentEnabled(Boolean terminalFileAttachmentEnabled) { this.terminalFileAttachmentEnabled = terminalFileAttachmentEnabled; }
 
     public Boolean getLogAnalyzerEnabled() { return logAnalyzerEnabled; }
     public void setLogAnalyzerEnabled(Boolean logAnalyzerEnabled) { this.logAnalyzerEnabled = logAnalyzerEnabled; }

@@ -50,12 +50,12 @@ export function textShouldWin(transfer: DataTransfer | null | undefined, files: 
 }
 
 /**
- * Text to type into the prompt for an uploaded image: the admin template with {path}
+ * Text to type into the prompt for an uploaded image or file: the admin template with {path}
  * replaced, or the bare path when no template is configured. An explicitly empty template
  * means "type nothing" and yields ''. A trailing space separates the text from whatever
  * the user types next.
  */
-export function formatImagePathForPrompt(template: string | undefined, path: string): string {
+export function formatPathForPrompt(template: string | undefined, path: string): string {
   if (template !== undefined && template.trim() === '') return ''
   const tpl = template && template.includes('{path}') ? template : '{path}'
   return tpl.split('{path}').join(path) + ' '
@@ -67,6 +67,55 @@ export const SUPPORTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'i
 /** Browsers derive File.type from the extension; an empty type is left to the server's magic-byte check. */
 export function isSupportedImage(file: Pick<File, 'type'>): boolean {
   return file.type === '' || (SUPPORTED_IMAGE_TYPES as readonly string[]).includes(file.type)
+}
+
+export type AttachmentKind = 'image' | 'file'
+
+/**
+ * Which upload a pasted/dropped file goes through, or null when nothing enabled accepts it.
+ * A declared image format prefers the image flow (magic-byte check, generated name) and falls
+ * back to the file flow when only that one is on. Anything else, including a file with no
+ * declared type, is a plain file when file attachments are on; with images alone the untyped
+ * file is still offered to the image flow, whose server-side check has the last word.
+ */
+export function attachmentKind(
+  file: Pick<File, 'type'>,
+  enabled: { image: boolean; file: boolean },
+): AttachmentKind | null {
+  const declaredImage = (SUPPORTED_IMAGE_TYPES as readonly string[]).includes(file.type)
+  if (declaredImage && enabled.image) return 'image'
+  if (enabled.file) return 'file'
+  return enabled.image && file.type === '' ? 'image' : null
+}
+
+/**
+ * Collects every file from a paste or drop payload, for the any-file attachment flow.
+ * Folders cannot be uploaded: they are left out and counted in {@code skippedFolders} so the
+ * caller can say why nothing happened.
+ */
+export function extractFiles(transfer: DataTransfer | null | undefined): { files: File[]; skippedFolders: number } {
+  const files: File[] = []
+  let skippedFolders = 0
+  if (!transfer) return { files, skippedFolders }
+  const items = transfer.items
+  if (items && items.length > 0) {
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]
+      if (item.kind !== 'file') continue
+      if (item.webkitGetAsEntry?.()?.isDirectory) {
+        skippedFolders++
+        continue
+      }
+      const file = item.getAsFile()
+      if (file) files.push(file)
+    }
+    return { files, skippedFolders }
+  }
+  const list = transfer.files
+  if (list) {
+    for (let i = 0; i < list.length; i++) files.push(list[i])
+  }
+  return { files, skippedFolders }
 }
 
 /**
@@ -93,4 +142,21 @@ export function extractImageFiles(transfer: DataTransfer | null | undefined): Fi
     }
   }
   return files
+}
+
+/** Default cap for file attachments, matching the server's `container.terminal.upload.attachment.max-size-mb`. */
+export const DEFAULT_FILE_ATTACHMENT_MAX_SIZE_MB = 25
+
+/**
+ * The terminal dialog's file-attachment props, read from the features endpoint. A server that
+ * does not know the feature (older build, or a failed fetch) leaves it off with the default cap.
+ */
+export function fileAttachmentProps(
+  features?: { terminalFileAttachment?: boolean; terminalFileAttachmentMaxSizeMb?: number } | null,
+): { fileAttachmentEnabled: boolean; fileAttachmentMaxSizeMb: number } {
+  const max = features?.terminalFileAttachmentMaxSizeMb
+  return {
+    fileAttachmentEnabled: features?.terminalFileAttachment === true,
+    fileAttachmentMaxSizeMb: typeof max === 'number' && max > 0 ? max : DEFAULT_FILE_ATTACHMENT_MAX_SIZE_MB,
+  }
 }

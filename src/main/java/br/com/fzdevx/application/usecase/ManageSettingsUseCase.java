@@ -73,6 +73,7 @@ public class ManageSettingsUseCase {
             case "terminalImageUploadEnabled" -> settings.setTerminalImageUploadEnabled(asBoolean(key, value));
             case "terminalImageUploadPath" -> settings.setTerminalImageUploadPath(asContainerPath(key, value));
             case "terminalImagePathTemplate" -> settings.setTerminalImagePathTemplate(asPathTemplate(key, value));
+            case "terminalFileAttachmentEnabled" -> settings.setTerminalFileAttachmentEnabled(asBoolean(key, value));
             case "logAnalyzerEnabled" -> settings.setLogAnalyzerEnabled(asBoolean(key, value));
             case "sessionTimeoutMinutes" -> settings.setSessionTimeoutMinutes(asInteger(key, value));
             // 0 = keep audit entries forever

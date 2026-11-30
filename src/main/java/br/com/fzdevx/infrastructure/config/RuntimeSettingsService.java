@@ -59,6 +59,12 @@ public class RuntimeSettingsService {
     @ConfigProperty(name = "container.terminal.upload.image.max-size-mb", defaultValue = "10")
     int terminalImageMaxSizeMbDefault;
 
+    @ConfigProperty(name = "container.terminal.upload.attachment.enabled", defaultValue = "false")
+    boolean terminalFileAttachmentEnabledDefault;
+
+    @ConfigProperty(name = "container.terminal.upload.attachment.max-size-mb", defaultValue = "25")
+    int terminalFileAttachmentMaxSizeMbDefault;
+
     @ConfigProperty(name = "log.analyzer.enabled", defaultValue = "false")
     boolean logAnalyzerEnabledDefault;
 
@@ -111,7 +117,21 @@ public class RuntimeSettingsService {
         return override != null ? override : terminalImageUploadEnabledDefault;
     }
 
-    /** Directory inside the container where pasted/dropped images are stored. */
+    /**
+     * Paste/drop/attach any file in the terminal; independent of the generic upload and of
+     * image attachments. Shares the attachments directory and the prompt template with images.
+     */
+    public boolean isTerminalFileAttachmentEnabled() {
+        Boolean override = overrides().getTerminalFileAttachmentEnabled();
+        return override != null ? override : terminalFileAttachmentEnabledDefault;
+    }
+
+    /** Size cap for files attached to the terminal. Config-only, like the image cap. */
+    public int getTerminalFileAttachmentMaxSizeMb() {
+        return terminalFileAttachmentMaxSizeMbDefault;
+    }
+
+    /** Directory inside the container where pasted/dropped images and attached files are stored. */
     public String getTerminalImageUploadPath() {
         String override = overrides().getTerminalImageUploadPath();
         return override != null && !override.isBlank() ? override : terminalImageUploadPathDefault;
@@ -188,12 +208,17 @@ public class RuntimeSettingsService {
         settings.add(entry("terminalImageUploadEnabled", "boolean", isTerminalImageUploadEnabled(),
                 terminalImageUploadEnabledDefault, overrides.getTerminalImageUploadEnabled() != null,
                 CATEGORY_TERMINAL, "terminalEnabled"));
+        settings.add(entry("terminalFileAttachmentEnabled", "boolean", isTerminalFileAttachmentEnabled(),
+                terminalFileAttachmentEnabledDefault, overrides.getTerminalFileAttachmentEnabled() != null,
+                CATEGORY_TERMINAL, "terminalEnabled"));
+        // The folder and the template serve both attachment flags, so they hang off the terminal
+        // itself: under either flag they would read as inactive while the other one is on.
         settings.add(entry("terminalImageUploadPath", "string", getTerminalImageUploadPath(),
                 terminalImageUploadPathDefault, overrides.getTerminalImageUploadPath() != null,
-                CATEGORY_TERMINAL, "terminalImageUploadEnabled"));
+                CATEGORY_TERMINAL, "terminalEnabled"));
         settings.add(entry("terminalImagePathTemplate", "string", getTerminalImagePathTemplate(),
                 defaultImagePathTemplate(), overrides.getTerminalImagePathTemplate() != null,
-                CATEGORY_TERMINAL, "terminalImageUploadEnabled"));
+                CATEGORY_TERMINAL, "terminalEnabled"));
         settings.add(entry("logAnalyzerEnabled", "boolean", isLogAnalyzerEnabled(),
                 logAnalyzerEnabledDefault, overrides.getLogAnalyzerEnabled() != null,
                 CATEGORY_LOG_ANALYZER, null));

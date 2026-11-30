@@ -4,15 +4,15 @@ import {
   Box, Typography, Chip, Alert, Collapse, IconButton, TextField,
   LinearProgress, Tooltip,
 } from '@mui/material'
-import { Code, FiberManualRecord, UploadFile, Send, Close, Image as ImageIcon } from '@mui/icons-material'
+import { AttachFile, Code, FiberManualRecord, InsertDriveFile, UploadFile, Send, Close, Image as ImageIcon } from '@mui/icons-material'
 import { useTranslation } from 'react-i18next'
 import { useTheme } from '@mui/material/styles'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
-import { connectTerminal, uploadFileToContainer, uploadImageToContainer, type TerminalConnection } from '../services/terminalService'
-import { extractImageFiles, formatImagePathForPrompt, isMacPlatform, isNativePasteChord, isSupportedImage, pasteShortcutLabel, textShouldWin } from '../utils/terminalAttachments'
+import { connectTerminal, uploadAttachmentToContainer, uploadFileToContainer, uploadImageToContainer, type TerminalConnection } from '../services/terminalService'
+import { attachmentKind, extractFiles, extractImageFiles, formatPathForPrompt, isMacPlatform, isNativePasteChord, pasteShortcutLabel, textShouldWin, type AttachmentKind } from '../utils/terminalAttachments'
 import useFullScreenDialog from '../hooks/useFullScreenDialog'
 import FullscreenToggleButton from './FullscreenToggleButton'
 
@@ -27,9 +27,12 @@ interface Props {
   uploadDefaultPath?: string
   imageUploadEnabled?: boolean
   attachmentsPath?: string
-  /** How the uploaded image's path is typed into the prompt; {path} is replaced. */
+  /** How an uploaded image's or file's path is typed into the prompt; {path} is replaced. */
   imagePathTemplate?: string
   imageMaxSizeMb?: number
+  /** Any file (not only images) can be pasted, dropped or picked; shares attachmentsPath and the template. */
+  fileAttachmentEnabled?: boolean
+  fileAttachmentMaxSizeMb?: number
   terminalPassword?: string
 }
 
@@ -37,13 +40,16 @@ type Status = 'connecting' | 'connected' | 'disconnected' | 'error'
 
 interface AttachmentState {
   status: 'uploading' | 'done' | 'error'
+  /** Picks the icon; errors raised before a kind is known carry none. */
+  kind?: AttachmentKind
   progress: number
   message: string
 }
 
 export default function ContainerTerminalDialog({
   open, ticket, containerName, containerId, onClose,
-  uploadEnabled, uploadMaxSizeMb, uploadDefaultPath, imageUploadEnabled, attachmentsPath, imagePathTemplate, imageMaxSizeMb, terminalPassword,
+  uploadEnabled, uploadMaxSizeMb, uploadDefaultPath, imageUploadEnabled, attachmentsPath, imagePathTemplate, imageMaxSizeMb,
+  fileAttachmentEnabled, fileAttachmentMaxSizeMb, terminalPassword,
 }: Props) {
   const { t } = useTranslation()
   const theme = useTheme()
@@ -66,8 +72,11 @@ export default function ContainerTerminalDialog({
   // Bumped whenever the connection changes or the dialog closes; in-flight uploads compare
   // against it so a late result never lands in another container's prompt.
   const sessionRef = useRef(0)
-  const imageUploadEnabledRef = useRef(!!imageUploadEnabled)
-  imageUploadEnabledRef.current = !!imageUploadEnabled
+  // Image and file attachments share the paste/drop plumbing; either flag switches it on.
+  const attachmentsEnabled = !!imageUploadEnabled || !!fileAttachmentEnabled
+  const attachmentsEnabledRef = useRef(attachmentsEnabled)
+  attachmentsEnabledRef.current = attachmentsEnabled
+  const attachInputRef = useRef<HTMLInputElement>(null)
 
   const termRef = useRef<HTMLDivElement>(null)
   const xtermRef = useRef<Terminal | null>(null)
@@ -179,11 +188,11 @@ export default function ContainerTerminalDialog({
       connectionRef.current?.sendInput(data)
     })
 
-    // With image attachments on, let the browser fire its native paste event for Ctrl+V / Cmd+V.
+    // With image or file attachments on, let the browser fire its native paste event for Ctrl+V / Cmd+V.
     // Without this, xterm turns Ctrl+V into ^V on Linux/Windows and no paste ever happens. When the
     // feature is off the terminal keeps stock behavior, so ^V still reaches vim/readline.
     term.attachCustomKeyEventHandler((ev) => {
-      if (!imageUploadEnabledRef.current || !isNativePasteChord(ev, isMac)) return true
+      if (!attachmentsEnabledRef.current || !isNativePasteChord(ev, isMac)) return true
       // A held chord auto-repeats: swallow the repeats entirely, so they neither paste again
       // (one upload per repeat) nor fall back to xterm, which would send ^V to the shell.
       if (ev.repeat) {
@@ -213,21 +222,30 @@ export default function ContainerTerminalDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-init when status becomes 'connected'
   }, [status])
 
-  // Upload one pasted/dropped image, then type its container path into the prompt.
-  const attachImage = useCallback(async (file: File, session: number) => {
+  // Upload one pasted/dropped/picked image or file, then type its container path into the prompt.
+  const attachFile = useCallback(async (file: File, session: number) => {
     if (!containerId || session !== sessionRef.current) return
-    if (!isSupportedImage(file)) {
+    const kind = attachmentKind(file, { image: !!imageUploadEnabled, file: !!fileAttachmentEnabled })
+    if (!kind) {
       setAttachment({ status: 'error', progress: 0, message: t('containers.terminal.imageUnsupported') })
       return
     }
-    const maxMb = imageMaxSizeMb ?? 10
+    const isImage = kind === 'image'
+    const maxMb = isImage ? imageMaxSizeMb ?? 10 : fileAttachmentMaxSizeMb ?? 25
     if (file.size > maxMb * 1024 * 1024) {
-      setAttachment({ status: 'error', progress: 0, message: t('containers.terminal.imageTooLarge', { max: maxMb }) })
+      const tooLarge = isImage ? 'containers.terminal.imageTooLarge' : 'containers.terminal.fileTooLarge'
+      setAttachment({ status: 'error', kind, progress: 0, message: t(tooLarge, { max: maxMb }) })
       return
     }
 
-    setAttachment({ status: 'uploading', progress: 0, message: t('containers.terminal.imageUploading') })
-    const res = await uploadImageToContainer(
+    setAttachment({
+      status: 'uploading',
+      kind,
+      progress: 0,
+      message: isImage ? t('containers.terminal.imageUploading') : t('containers.terminal.fileUploading', { name: file.name }),
+    })
+    const upload = isImage ? uploadImageToContainer : uploadAttachmentToContainer
+    const res = await upload(
       containerId,
       file,
       terminalPassword ?? '',
@@ -241,35 +259,41 @@ export default function ContainerTerminalDialog({
     if (!mountedRef.current || session !== sessionRef.current) return
 
     if (res.success && res.path) {
-      const text = formatImagePathForPrompt(imagePathTemplate, res.path)
+      const text = formatPathForPrompt(imagePathTemplate, res.path)
       if (text) connectionRef.current?.sendInput(text)
       xtermRef.current?.focus()
-      setAttachment({ status: 'done', progress: 100, message: t('containers.terminal.imageAttached', { path: res.path }) })
+      const attached = isImage ? 'containers.terminal.imageAttached' : 'containers.terminal.fileAttached'
+      setAttachment({ status: 'done', kind, progress: 100, message: t(attached, { path: res.path }) })
     } else {
-      setAttachment({ status: 'error', progress: 0, message: res.error ?? t('containers.terminal.uploadFailed') })
+      setAttachment({ status: 'error', kind, progress: 0, message: res.error ?? t('containers.terminal.uploadFailed') })
     }
-  }, [containerId, terminalPassword, imageMaxSizeMb, imagePathTemplate, t])
+  }, [containerId, terminalPassword, imageUploadEnabled, fileAttachmentEnabled, imageMaxSizeMb, fileAttachmentMaxSizeMb, imagePathTemplate, t])
 
-  // Serialize uploads so several pasted images land in the prompt in order.
-  const enqueueImages = useCallback((files: File[]) => {
+  // Serialize uploads so several attachments land in the prompt in order.
+  const enqueueFiles = useCallback((files: File[]) => {
     const session = sessionRef.current
     for (const file of files) {
-      attachmentQueueRef.current = attachmentQueueRef.current.then(() => attachImage(file, session)).catch(() => {})
+      attachmentQueueRef.current = attachmentQueueRef.current.then(() => attachFile(file, session)).catch(() => {})
     }
-  }, [attachImage])
+  }, [attachFile])
 
-  // Intercept image paste/drop on the terminal; plain text keeps flowing to xterm.
+  // Intercept image/file paste and drop on the terminal; plain text keeps flowing to xterm.
   useEffect(() => {
     const container = termRef.current
-    if (!imageUploadEnabled || status !== 'connected' || !container) return
+    if (!attachmentsEnabled || status !== 'connected' || !container) return
+
+    // With file attachments off only images are picked up, exactly as before that flag existed.
+    const collect = (transfer: DataTransfer | null | undefined) => fileAttachmentEnabled
+      ? extractFiles(transfer)
+      : { files: extractImageFiles(transfer), skippedFolders: 0 }
 
     const onPaste = (e: ClipboardEvent) => {
-      const images = extractImageFiles(e.clipboardData)
-      if (images.length === 0) return
-      if (textShouldWin(e.clipboardData, images)) return
+      const { files } = collect(e.clipboardData)
+      if (files.length === 0) return
+      if (textShouldWin(e.clipboardData, files)) return
       e.preventDefault()
       e.stopPropagation()
-      enqueueImages(images)
+      enqueueFiles(files)
     }
     const onDragOver = (e: DragEvent) => {
       if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return
@@ -286,14 +310,16 @@ export default function ContainerTerminalDialog({
       e.preventDefault()
       e.stopPropagation()
       setDragActive(false)
-      const images = extractImageFiles(e.dataTransfer)
-      if (images.length === 0) {
-        if ((e.dataTransfer?.files.length ?? 0) > 0) {
+      const { files, skippedFolders } = collect(e.dataTransfer)
+      if (files.length === 0) {
+        if (skippedFolders > 0) {
+          setAttachment({ status: 'error', progress: 0, message: t('containers.terminal.folderUnsupported') })
+        } else if ((e.dataTransfer?.files.length ?? 0) > 0) {
           setAttachment({ status: 'error', progress: 0, message: t('containers.terminal.imageUnsupported') })
         }
         return
       }
-      enqueueImages(images)
+      enqueueFiles(files)
     }
 
     container.addEventListener('paste', onPaste, true)
@@ -306,7 +332,7 @@ export default function ContainerTerminalDialog({
       container.removeEventListener('dragleave', onDragLeave)
       container.removeEventListener('drop', onDrop)
     }
-  }, [imageUploadEnabled, status, enqueueImages, t])
+  }, [attachmentsEnabled, fileAttachmentEnabled, status, enqueueFiles, t])
 
   const resetUpload = useCallback(() => {
     setUploadOpen(false)
@@ -356,6 +382,8 @@ export default function ContainerTerminalDialog({
     resetFullScreen()
     onClose()
   }
+
+  const AttachmentIcon = attachment?.kind === 'file' ? InsertDriveFile : ImageIcon
 
   const statusColor = status === 'connected' ? 'success'
     : status === 'error' || status === 'disconnected' ? 'error'
@@ -432,7 +460,7 @@ export default function ContainerTerminalDialog({
         )}
       </DialogContent>
 
-      {imageUploadEnabled && attachment && (
+      {attachmentsEnabled && attachment && (
         <Box
           sx={{
             bgcolor: isDark ? '#252526' : '#f5f5f5',
@@ -446,7 +474,7 @@ export default function ContainerTerminalDialog({
         >
           {attachment.status === 'uploading' ? (
             <>
-              <ImageIcon sx={{ fontSize: 18, color: isDark ? '#aaa' : 'text.secondary' }} />
+              <AttachmentIcon sx={{ fontSize: 18, color: isDark ? '#aaa' : 'text.secondary' }} />
               <Typography variant="caption" sx={{ color: isDark ? '#ccc' : 'text.secondary', whiteSpace: 'nowrap' }}>
                 {attachment.message}
               </Typography>
@@ -462,7 +490,7 @@ export default function ContainerTerminalDialog({
           ) : (
             <Alert
               severity={attachment.status === 'done' ? 'success' : 'error'}
-              icon={attachment.status === 'done' ? <ImageIcon fontSize="inherit" /> : undefined}
+              icon={attachment.status === 'done' ? <AttachmentIcon fontSize="inherit" /> : undefined}
               sx={{ py: 0, fontSize: '0.8rem', flex: 1, '& .MuiAlert-message': { fontFamily: attachment.status === 'done' ? 'monospace' : undefined } }}
               onClose={() => setAttachment(null)}
             >
@@ -561,7 +589,7 @@ export default function ContainerTerminalDialog({
       )}
 
       <DialogActions sx={{ px: 3, py: 1.5, bgcolor: 'grey.900' }}>
-        {status === 'connected' && (uploadEnabled || imageUploadEnabled) && (
+        {status === 'connected' && (uploadEnabled || attachmentsEnabled) && (
           <Box sx={{ mr: 'auto', display: 'flex', alignItems: 'center', gap: 1.5 }}>
             {uploadEnabled && (
               <Tooltip title={t('containers.terminal.uploadFile')}>
@@ -574,7 +602,38 @@ export default function ContainerTerminalDialog({
                 </IconButton>
               </Tooltip>
             )}
-            {imageUploadEnabled && (
+            {fileAttachmentEnabled && (
+              <>
+                <input
+                  ref={attachInputRef}
+                  type="file"
+                  multiple
+                  hidden
+                  data-testid="terminal-attach-input"
+                  onChange={(e) => {
+                    enqueueFiles(Array.from(e.target.files ?? []))
+                    // Picking the same file twice in a row must fire change again.
+                    e.target.value = ''
+                  }}
+                />
+                <Tooltip title={t('containers.terminal.attachFile')}>
+                  <IconButton
+                    aria-label={t('containers.terminal.attachFile')}
+                    onClick={() => attachInputRef.current?.click()}
+                    size="small"
+                    sx={{ color: 'white' }}
+                  >
+                    <AttachFile sx={{ fontSize: 20 }} />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title={t('containers.terminal.pasteFileTooltip', { path: attachmentsPath ?? '/tmp' })}>
+                  <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.6)' }}>
+                    {t('containers.terminal.pasteFileHint', { shortcut: pasteShortcutLabel(isMac) })}
+                  </Typography>
+                </Tooltip>
+              </>
+            )}
+            {imageUploadEnabled && !fileAttachmentEnabled && (
               <Tooltip title={t('containers.terminal.pasteImageTooltip', { path: attachmentsPath ?? '/tmp' })}>
                 <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.6)', display: 'flex', alignItems: 'center', gap: 0.5 }}>
                   <ImageIcon sx={{ fontSize: 16 }} />
