@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -41,7 +42,9 @@ class ManagePostRestoreScriptsUseCaseTest {
 
         when(store.enabled()).thenReturn(true);
         when(store.repositories()).thenReturn(List.of("myapp"));
-        when(store.sharedWith("myapp")).thenReturn(List.of());
+        when(store.sharedWith(any())).thenReturn(List.of());
+        when(store.sourceOf(any())).thenReturn(Optional.empty());
+        when(store.followersOf(any())).thenReturn(List.of());
         // unrestricted caller: every repository passes the entitlement filter
         when(tenantEntitlements.filterDatabases(any())).thenAnswer(call -> call.getArgument(0));
     }
@@ -93,7 +96,7 @@ class ManagePostRestoreScriptsUseCaseTest {
         when(store.sharedWith("myapp")).thenReturn(List.of("theirs", "ours"));
         doReturn(List.of("ours")).when(tenantEntitlements).filterDatabases(List.of("theirs", "ours"));
         when(store.list("myapp")).thenReturn(new PostRestoreScriptListing(
-                List.of(), List.of(), true, true, List.of("theirs", "ours"), true));
+                List.of(), List.of(), true, true, List.of("theirs", "ours"), true, null, List.of()));
 
         PostRestoreScriptListing listing = useCase.list("myapp");
         // the other tenant's repository is not named
@@ -115,11 +118,94 @@ class ManagePostRestoreScriptsUseCaseTest {
     void sharedOnlyWithOwnRepositories_staysWritable() {
         when(store.sharedWith("myapp")).thenReturn(List.of("ours"));
         when(store.list("myapp")).thenReturn(new PostRestoreScriptListing(
-                List.of(), List.of(), true, true, List.of("ours"), true));
+                List.of(), List.of(), true, true, List.of("ours"), true, null, List.of()));
         when(store.create("myapp", true, "a.sql", "SELECT 1;")).thenReturn(content("a.sql", true));
 
         assertTrue(useCase.list("myapp").writable());
         assertDoesNotThrow(() -> useCase.create("myapp", true, "a.sql", "SELECT 1;"));
+    }
+
+    private static PostRestoreScriptListing listing(List<String> sharedWith, String source) {
+        return new PostRestoreScriptListing(List.of(), List.of(), true, true, sharedWith, true, source, List.of());
+    }
+
+    @Test
+    void repositoriesThatLinkedToThisOne_doNotLockItsOwnAdminsOut() {
+        // "theirs" is outside the caller's tenants but chose to follow myapp
+        when(store.sharedWith("myapp")).thenReturn(List.of("theirs"));
+        when(store.followersOf("myapp")).thenReturn(List.of("theirs"));
+        doReturn(List.of()).when(tenantEntitlements).filterDatabases(List.of("theirs"));
+        when(store.list("myapp")).thenReturn(listing(List.of("theirs"), null));
+        when(store.create("myapp", true, "a.sql", "SELECT 1;")).thenReturn(content("a.sql", true));
+
+        assertTrue(useCase.list("myapp").writable());
+        assertDoesNotThrow(() -> useCase.create("myapp", true, "a.sql", "SELECT 1;"));
+    }
+
+    @Test
+    void linkedRepository_isReadOnly_andNamesItsSource() {
+        when(store.repositories()).thenReturn(List.of("myapp", "base"));
+        when(store.sourceOf("myapp")).thenReturn(Optional.of("base"));
+        when(store.list("myapp")).thenReturn(listing(List.of("base"), "base"));
+
+        PostRestoreScriptListing result = useCase.list("myapp");
+        assertEquals("base", result.usesScriptsOf());
+        assertFalse(result.writable());
+        assertTrue(result.linkCandidates().isEmpty());
+
+        assertThrows(InvalidInputException.class, () -> useCase.create("myapp", true, "a.sql", "SELECT 1;"));
+        assertThrows(InvalidInputException.class, () -> useCase.delete("myapp", true, "a.sql"));
+        verify(store, never()).create(any(), anyBoolean(), any(), any());
+        verify(store, never()).delete(any(), anyBoolean(), any());
+    }
+
+    @Test
+    void linkCandidates_areOtherRepositoriesWithTheirOwnScripts() {
+        when(store.repositories()).thenReturn(List.of("myapp", "base", "follower"));
+        when(store.sourceOf("follower")).thenReturn(Optional.of("base"));
+        when(store.list(any())).thenReturn(listing(List.of(), null));
+
+        assertEquals(List.of("base"), useCase.list("myapp").linkCandidates());
+
+        // a repository others depend on must keep its own scripts
+        when(store.followersOf("base")).thenReturn(List.of("follower"));
+        assertTrue(useCase.list("base").linkCandidates().isEmpty());
+    }
+
+    @Test
+    void link_andUnlink_areAudited() {
+        when(store.repositories()).thenReturn(List.of("myapp", "base"));
+
+        useCase.link("myapp", "base");
+        verify(store).link("myapp", "base");
+        verify(auditLogger).log("POST_RESTORE_SCRIPT_LINK", "myapp", "uses scripts of base");
+
+        when(store.sourceOf("myapp")).thenReturn(Optional.of("base"));
+        useCase.unlink("myapp");
+        verify(store).unlink("myapp");
+        verify(auditLogger).log("POST_RESTORE_SCRIPT_UNLINK", "myapp", "no longer uses scripts of base");
+    }
+
+    @Test
+    void link_neverBuildsAChain_andNeedsAccessToBothRepositories() {
+        when(store.repositories()).thenReturn(List.of("myapp", "base", "follower"));
+        when(store.sourceOf("follower")).thenReturn(Optional.of("base"));
+        when(store.followersOf("base")).thenReturn(List.of("follower"));
+
+        assertThrows(InvalidInputException.class, () -> useCase.link("myapp", "myapp"));
+        assertThrows(InvalidInputException.class, () -> useCase.link("myapp", "follower"));
+        assertThrows(InvalidInputException.class, () -> useCase.link("base", "myapp"));
+        assertThrows(InvalidInputException.class, () -> useCase.link("myapp", null));
+        assertThrows(EntityNotFoundException.class, () -> useCase.link("myapp", "unknown"));
+        assertThrows(InvalidInputException.class, () -> useCase.unlink("myapp"));
+
+        doThrow(new EntityNotFoundException("Resource not found."))
+                .when(tenantEntitlements).requireDatabaseAllowed("base");
+        assertThrows(EntityNotFoundException.class, () -> useCase.link("myapp", "base"));
+
+        verify(store, never()).link(any(), any());
+        verify(store, never()).unlink(any());
+        verifyNoInteractions(auditLogger);
     }
 
     @Test

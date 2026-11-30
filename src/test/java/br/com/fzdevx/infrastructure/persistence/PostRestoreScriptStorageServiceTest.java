@@ -35,6 +35,7 @@ class PostRestoreScriptStorageServiceTest {
 
     PostRestoreScriptService scriptService;
     PostRestoreScriptStorageService store;
+    PostRestoreScriptLinkStore linkStore;
 
     @BeforeEach
     void setUp() {
@@ -54,6 +55,13 @@ class PostRestoreScriptStorageServiceTest {
         store = new PostRestoreScriptStorageService();
         store.scriptService = scriptService;
         store.allowedRepositoryResolver = resolver;
+        linkStore = new PostRestoreScriptLinkStore();
+        linkStore.scriptsDir = root.toString();
+        store.linkStore = linkStore;
+        // "bare" is an allowed repository without a PostgreSQL server: nothing is restored for it
+        for (String repository : List.of("myapp", "myapp-qa", "other")) {
+            when(scriptService.hasDatabase(repository)).thenReturn(true);
+        }
     }
 
     private void configure(String repository, Path mandatory, Path optional) {
@@ -68,7 +76,7 @@ class PostRestoreScriptStorageServiceTest {
     }
 
     @Test
-    void repositories_listsOnlyThoseWithAScriptDirectory() {
+    void repositories_listsOnlyThoseWithADatabaseToRestore() {
         assertEquals(List.of("myapp", "myapp-qa", "other"), store.repositories());
     }
 
@@ -89,6 +97,20 @@ class PostRestoreScriptStorageServiceTest {
         assertFalse(other.mandatoryConfigured());
         assertTrue(other.optionalConfigured());
         assertTrue(other.sharedWith().isEmpty());
+        assertNull(other.usesScriptsOf());
+    }
+
+    @Test
+    void link_isReportedOnBothSides() {
+        store.link("other", "myapp");
+
+        assertEquals(Optional.of("myapp"), store.sourceOf("other"));
+        assertEquals("myapp", store.list("other").usesScriptsOf());
+        assertEquals(List.of("other"), store.followersOf("myapp"));
+
+        store.unlink("other");
+        assertTrue(store.sourceOf("other").isEmpty());
+        assertTrue(store.followersOf("myapp").isEmpty());
     }
 
     @Test

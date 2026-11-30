@@ -4,6 +4,7 @@ import br.com.fzdevx.domain.model.PostRestoreScriptContent;
 import br.com.fzdevx.domain.model.PostRestoreScriptListing;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Storage of the SQL scripts that run after a restore, one mandatory and one
@@ -19,8 +20,20 @@ public interface PostRestoreScriptStore {
 
     PostRestoreScriptListing list(String repository);
 
-    /** Other repositories configured with the same script directories as this one. */
+    /** Other repositories that read the same script directories as this one. */
     List<String> sharedWith(String repository);
+
+    /** The repository whose scripts this one uses, when it is linked. */
+    Optional<String> sourceOf(String repository);
+
+    /** The repositories linked to this one. */
+    List<String> followersOf(String repository);
+
+    /** Makes {@code repository} use the scripts of {@code source} instead of its own. */
+    void link(String repository, String source);
+
+    /** Makes the repository use its own scripts again. */
+    void unlink(String repository);
 
     PostRestoreScriptContent read(String repository, boolean mandatory, String filename);
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   getScriptRepositories, listScripts, readScript, createScript, updateScript, deleteScript, moveScript,
-  isScriptFilename, decodeScript, ScriptApiError,
+  linkScripts, unlinkScripts, isScriptFilename, decodeScript, ScriptApiError,
 } from '../services/postRestoreScriptService'
 
 const mockFetch = vi.fn()
@@ -97,6 +97,19 @@ describe('postRestoreScriptService', () => {
     expect(error).toBeInstanceOf(ScriptApiError)
     expect(error.code).toBe('STALE_EDIT')
     expect(error.message).toBe('changed by someone else')
+  })
+
+  it('links and unlinks a repository', async () => {
+    mockFetch.mockReturnValue(response(undefined, 204))
+    await linkScripts('org/app-qa', 'org/app')
+    const [url, init] = mockFetch.mock.calls[0]
+    expect(url).toBe('/api/database/post-restore-scripts/link?repository=org%2Fapp-qa')
+    expect(init.method).toBe('PUT')
+    expect(JSON.parse(init.body)).toEqual({ source: 'org/app' })
+
+    await unlinkScripts('org/app-qa')
+    expect(mockFetch.mock.calls[1][0]).toBe('/api/database/post-restore-scripts/link?repository=org%2Fapp-qa')
+    expect(mockFetch.mock.calls[1][1].method).toBe('DELETE')
   })
 
   it('deletes and moves without expecting a body back', async () => {

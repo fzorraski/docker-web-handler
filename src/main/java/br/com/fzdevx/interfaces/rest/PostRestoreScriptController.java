@@ -98,6 +98,22 @@ public class PostRestoreScriptController {
         return Response.noContent().build();
     }
 
+    /** Body {@code {"source": "<repository>"}}: use that repository's scripts instead of this one's own. */
+    @PUT
+    @Path("/link")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public Response link(@QueryParam("repository") String repository, Map<String, Object> body) {
+        useCase.link(repository, string(body, "source"));
+        return Response.noContent().build();
+    }
+
+    @DELETE
+    @Path("/link")
+    public Response unlink(@QueryParam("repository") String repository) {
+        useCase.unlink(repository);
+        return Response.noContent().build();
+    }
+
     private static boolean mandatory(String type) {
         if ("mandatory".equals(type)) return true;
         if ("optional".equals(type)) return false;

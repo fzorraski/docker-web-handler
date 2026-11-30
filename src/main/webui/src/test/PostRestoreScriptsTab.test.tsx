@@ -10,6 +10,7 @@ vi.mock('react-i18next', () => ({
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(), read: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), move: vi.fn(),
+  link: vi.fn(), unlink: vi.fn(),
   notify: vi.fn(), confirm: vi.fn(),
 }))
 
@@ -21,6 +22,8 @@ vi.mock('../services/postRestoreScriptService', async (importOriginal) => ({
   updateScript: mocks.update,
   deleteScript: mocks.remove,
   moveScript: mocks.move,
+  linkScripts: mocks.link,
+  unlinkScripts: mocks.unlink,
 }))
 
 vi.mock('../components/NotificationProvider', () => ({
@@ -40,6 +43,8 @@ const listing = {
   optionalConfigured: true,
   sharedWith: ['app-qa'],
   writable: true,
+  usesScriptsOf: null as string | null,
+  linkCandidates: [] as string[],
 }
 
 beforeEach(() => {
@@ -48,6 +53,8 @@ beforeEach(() => {
   mocks.confirm.mockResolvedValue(true)
   mocks.remove.mockResolvedValue(undefined)
   mocks.move.mockResolvedValue(undefined)
+  mocks.link.mockResolvedValue(undefined)
+  mocks.unlink.mockResolvedValue(undefined)
 })
 
 async function renderTab() {
@@ -106,6 +113,41 @@ describe('PostRestoreScriptsTab', () => {
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(screen.getByTestId('script-mandatory-09-b-only.sql')).toBeInTheDocument()
     expect(screen.queryByTestId('script-mandatory-01-clean.sql')).toBeNull()
+  })
+
+  it('links the repository to another one', async () => {
+    mocks.list.mockResolvedValue({ ...listing, sharedWith: [], linkCandidates: ['base', 'other'] })
+    await renderTab()
+
+    fireEvent.click(screen.getByTestId('link-open'))
+    fireEvent.click(await screen.findByTestId('link-confirm'))
+
+    await waitFor(() => expect(mocks.link).toHaveBeenCalledWith('app', 'base'))
+    await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2))
+  })
+
+  it('shows a linked repository read-only and lets it go back to its own scripts', async () => {
+    mocks.list.mockResolvedValue({ ...listing, sharedWith: ['base'], writable: false, usesScriptsOf: 'base' })
+    await renderTab()
+
+    expect(screen.getByTestId('linked-notice')).toHaveTextContent('scriptsAdmin.linkedTo')
+    // one notice, not three: the shared and read-only messages are implied by the link
+    expect(screen.queryByText(/scriptsAdmin.sharedWith/)).toBeNull()
+    expect(screen.queryByText('scriptsAdmin.readOnly')).toBeNull()
+    expect(screen.queryByTestId('link-open')).toBeNull()
+    expect(screen.queryByLabelText('common.delete')).toBeNull()
+
+    fireEvent.click(screen.getByTestId('unlink'))
+    await waitFor(() => expect(mocks.unlink).toHaveBeenCalledWith('app'))
+  })
+
+  it('warns when restores would run without any mandatory script', async () => {
+    await renderTab()
+    expect(screen.queryByTestId('no-mandatory-warning')).toBeNull()
+
+    mocks.list.mockResolvedValue({ ...listing, mandatory: [] })
+    render(<PostRestoreScriptsTab repositories={['empty']} />)
+    expect(await screen.findByTestId('no-mandatory-warning')).toBeInTheDocument()
   })
 
   it('deletes only after confirmation and reloads the list', async () => {

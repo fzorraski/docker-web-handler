@@ -6,6 +6,7 @@ import br.com.fzdevx.domain.shared.InputValidator;
 import br.com.fzdevx.domain.shared.PsqlErrorCollector;
 import br.com.fzdevx.application.port.DatabasePort;
 import br.com.fzdevx.infrastructure.persistence.DatabaseService;
+import br.com.fzdevx.infrastructure.persistence.PostRestoreScriptLinkStore;
 import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.command.CreateContainerResponse;
 import com.github.dockerjava.api.command.ExecCreateCmdResponse;
@@ -58,6 +59,13 @@ public class PostRestoreScriptService {
     @Inject
     @ConfigProperty(name = "post-restore-scripts.on-failure", defaultValue = "stop")
     String onFailure;
+
+    @Inject
+    @ConfigProperty(name = "post-restore-scripts.dir", defaultValue = "data/scripts")
+    String scriptsDir;
+
+    @Inject
+    PostRestoreScriptLinkStore links;
 
     /**
      * Refuses to start on an unknown {@code on-failure} value. Anything but the two
@@ -424,21 +432,39 @@ public class PostRestoreScriptService {
     }
 
     /**
-     * The directory configured for the repository's mandatory or optional scripts,
-     * whether or not it exists on disk yet. Empty when none is configured.
+     * The directory holding the repository's mandatory or optional scripts,
+     * whether or not it exists on disk yet.
      */
     public Optional<Path> configuredDirectory(String repository, boolean mandatory) {
         return (mandatory ? getMandatoryDir(repository) : getOptionalDir(repository)).map(Path::of);
     }
 
+    /** Whether databases can be restored for the repository at all (it has a PostgreSQL server). */
+    public boolean hasDatabase(String repository) {
+        return config.getOptionalValue("repository.pg-host." + repository, String.class)
+                .filter(v -> !v.isBlank())
+                .isPresent();
+    }
+
     private Optional<String> getMandatoryDir(String repository) {
-        return config.getOptionalValue("repository.post-restore-mandatory-dir." + repository, String.class)
-                .filter(v -> !v.isBlank());
+        return Optional.of(directoryOf(repository, "mandatory"));
     }
 
     private Optional<String> getOptionalDir(String repository) {
-        return config.getOptionalValue("repository.post-restore-optional-dir." + repository, String.class)
-                .filter(v -> !v.isBlank());
+        return Optional.of(directoryOf(repository, "optional"));
+    }
+
+    /**
+     * A repository linked to another one uses that repository's directories.
+     * Otherwise the explicit {@code repository.post-restore-*-dir.<repo>} wins,
+     * and without it the directory follows the convention
+     * {@code <post-restore-scripts.dir>/<repo>/<mandatory|optional>}.
+     */
+    private String directoryOf(String repository, String type) {
+        String owner = links.sourceOf(repository).orElse(repository);
+        return config.getOptionalValue("repository.post-restore-" + type + "-dir." + owner, String.class)
+                .filter(v -> !v.isBlank())
+                .orElseGet(() -> Path.of(scriptsDir, owner, type).toString());
     }
 
     private Path resolveDirPath(Optional<String> dirOpt) {

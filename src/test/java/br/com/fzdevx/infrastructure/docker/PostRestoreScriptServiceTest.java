@@ -3,6 +3,7 @@ package br.com.fzdevx.infrastructure.docker;
 import br.com.fzdevx.application.port.DatabasePort;
 import br.com.fzdevx.domain.model.ContainerEvent;
 import br.com.fzdevx.domain.model.PostRestoreScriptInfo;
+import br.com.fzdevx.infrastructure.persistence.PostRestoreScriptLinkStore;
 import org.eclipse.microprofile.config.Config;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,6 +39,7 @@ class PostRestoreScriptServiceTest {
     Path optionalDir;
 
     PostRestoreScriptService service;
+    PostRestoreScriptLinkStore links;
     final List<ContainerEvent> events = new ArrayList<>();
 
     @BeforeEach
@@ -54,6 +56,9 @@ class PostRestoreScriptServiceTest {
 
         service = new PostRestoreScriptService();
         service.config = config;
+        service.scriptsDir = root.resolve("scripts").toString();
+        links = new PostRestoreScriptLinkStore(service.scriptsDir);
+        service.links = links;
         service.featureEnabled = true;
         service.onFailure = "stop";
         service.validateConfiguration();
@@ -68,6 +73,39 @@ class PostRestoreScriptServiceTest {
                 .filter(e -> e.getType() == ContainerEvent.EventType.ERROR)
                 .map(ContainerEvent::getMessage)
                 .toList();
+    }
+
+    // ----- directories -----------------------------------------------------
+
+    @Test
+    void withoutAnExplicitDirectory_theRepositoryFollowsTheConvention() throws Exception {
+        Path conventional = Files.createDirectories(root.resolve("scripts/org/other/mandatory"));
+        script(conventional, "01-conv.sql");
+
+        assertEquals(Optional.of(conventional), service.configuredDirectory("org/other", true));
+        assertEquals(Optional.of(root.resolve("scripts/org/other/optional")),
+                service.configuredDirectory("org/other", false));
+        assertEquals(List.of("01-conv.sql"), service.discoverMandatoryScripts("org/other").stream()
+                .map(PostRestoreScriptInfo::getFilename).toList());
+    }
+
+    @Test
+    void linkedRepository_runsTheScriptsOfItsSource() throws Exception {
+        script(mandatoryDir, "01-clean.sql");
+        script(optionalDir, "seed.sql");
+        Path own = Files.createDirectories(root.resolve("scripts/myapp-qa/mandatory"));
+        script(own, "99-own.sql");
+
+        links.link("myapp-qa", "myapp");
+
+        assertEquals(Optional.of(mandatoryDir), service.configuredDirectory("myapp-qa", true));
+        List<String> executed = service.resolveScriptsToExecute("myapp-qa", List.of("seed.sql")).stream()
+                .map(PostRestoreScriptInfo::getFilename).toList();
+        assertEquals(List.of("01-clean.sql", "seed.sql"), executed);
+
+        links.unlink("myapp-qa");
+        assertEquals(List.of("99-own.sql"), service.discoverMandatoryScripts("myapp-qa").stream()
+                .map(PostRestoreScriptInfo::getFilename).toList());
     }
 
     // ----- discovery -------------------------------------------------------

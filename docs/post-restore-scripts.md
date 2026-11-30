@@ -12,7 +12,7 @@ Scripts are organized into two categories: **mandatory** (always run) and **opti
 
 ### Mandatory Scripts
 
-Stored in the directory configured by `repository.post-restore-mandatory-dir.<repo>`. These scripts run automatically after every restore — the user cannot skip them.
+Stored in `<post-restore-scripts.dir>/<repo>/mandatory` (default `data/scripts/<repo>/mandatory`). These scripts run automatically after every restore — the user cannot skip them.
 
 Use mandatory scripts for:
 - Resetting admin passwords to dev defaults
@@ -22,7 +22,7 @@ Use mandatory scripts for:
 
 ### Optional Scripts
 
-Stored in the directory configured by `repository.post-restore-optional-dir.<repo>`. These scripts are presented to the user as checkboxes during the restore flow — the user selects which ones to run.
+Stored in `<post-restore-scripts.dir>/<repo>/optional` (default `data/scripts/<repo>/optional`). These scripts are presented to the user as checkboxes during the restore flow — the user selects which ones to run.
 
 Use optional scripts for:
 - Inserting test data
@@ -149,8 +149,14 @@ GET /api/database/dumps/post-restore-scripts?repository=myapp
 |----------|-------------|---------|
 | `post-restore-scripts.enabled` | Enable post-restore scripts | false |
 | `post-restore-scripts.on-failure` | Behavior when an **optional** script fails: `stop` or `continue`; mandatory failures always stop | `stop` |
-| `repository.post-restore-mandatory-dir.<repo>` | Directory containing mandatory SQL scripts | — |
-| `repository.post-restore-optional-dir.<repo>` | Directory containing optional SQL scripts | — |
+| `post-restore-scripts.dir` | Base directory; each repository uses `<dir>/<repo>/mandatory` and `<dir>/<repo>/optional` | `data/scripts` |
+| `repository.post-restore-mandatory-dir.<repo>` | Optional override of the mandatory directory of one repository | `<dir>/<repo>/mandatory` |
+| `repository.post-restore-optional-dir.<repo>` | Optional override of the optional directory of one repository | `<dir>/<repo>/optional` |
+
+No per-repository setting is needed: the folders follow the convention and are
+created when the first script is saved from the UI. To make several repositories
+run the same scripts, link them in the UI (see *Sharing scripts between
+repositories*) rather than pointing their overrides at the same folder.
 
 ### Example Configuration
 
@@ -158,8 +164,7 @@ GET /api/database/dumps/post-restore-scripts?repository=myapp
 post-restore-scripts.enabled=true
 post-restore-scripts.on-failure=continue
 
-repository.post-restore-mandatory-dir.myapp=/opt/scripts/myapp/mandatory
-repository.post-restore-optional-dir.myapp=/opt/scripts/myapp/optional
+# scripts of "myapp" are read from data/scripts/myapp/{mandatory,optional}
 ```
 
 ---
@@ -182,6 +187,31 @@ A change applies to the next restore of the repository. Files are replaced
 atomically, so a restore running at that moment gets either the old script or
 the new one, never part of it.
 
+### Sharing scripts between repositories
+
+A repository either has its own scripts or **uses the scripts of another
+repository** (for example `myapp-qa` uses those of `myapp`). Choose *Use scripts
+of another repository* on the tab; *Use own scripts* undoes it.
+
+- A linked repository runs exactly the scripts of its source, mandatory and
+  optional. They are shown read-only there and edited in the source repository.
+- Its own files stay on disk and are used again if the link is removed.
+- Links are one level deep: a linked repository, or one that others are linked
+  to, cannot be linked again.
+- Linking needs access to both repositories. A repository that links to another
+  accepts that repository's scripts; it does not restrict who may edit them.
+- Links are stored in `<post-restore-scripts.dir>/.links.json`. If that file
+  cannot be read, restores fail instead of running without scripts.
+- Audited as `POST_RESTORE_SCRIPT_LINK` and `POST_RESTORE_SCRIPT_UNLINK`.
+
+The tab warns when a repository has no mandatory scripts, since its restores
+would keep the production configuration of the restored data.
+
+**Moving from shared directory overrides to links:** where two repositories
+have `repository.post-restore-*-dir` pointing at the same folder, link the
+second repository to the first in the UI *before* removing its override.
+Removing the override first leaves it with an empty folder of its own.
+
 ### Access
 
 - The tab and its endpoints require the `POST_RESTORE_SCRIPTS_MANAGE`
@@ -192,8 +222,9 @@ the new one, never part of it.
 - RBAC must be on (`app.auth.mode=rbac`). Without RBAC every permission check
   passes, so the endpoints answer `404` and the tab is hidden.
 - `post-restore-scripts.enabled` must be `true`.
-- Only repositories listed in `allowed.run.repositories` with at least one script
-  directory configured are offered, limited to the caller's tenant entitlements.
+- Only repositories listed in `allowed.run.repositories` that have a PostgreSQL
+  server (`repository.pg-host.<repo>`) are offered, limited to the caller's
+  tenant entitlements.
 
 ### Rules
 
@@ -204,10 +235,11 @@ the new one, never part of it.
   the editor. An uploaded file in another encoding is refused, not converted.
 - Two people editing the same script: the second save is refused with
   `409 STALE_EDIT` rather than overwriting the first.
-- When several repositories are configured with the same directories, the tab
-  names them: a change is shared by all of them. If one of those repositories
-  is outside the caller's tenants, the scripts are read-only for that caller
-  (`403`) and the other repository is not named.
+- When several repositories read the same directories (linked, or through
+  directory overrides), the tab names them: a change is shared by all of them. If one of those repositories
+  shares them through a directory override and is outside the caller's
+  tenants, the scripts are read-only for that caller (`403`) and the other
+  repository is not named.
 - Every change is audited: `POST_RESTORE_SCRIPT_CREATE`, `_UPDATE`, `_DELETE`
   and `_MOVE`, with the target `<repository>/<mandatory|optional>/<filename>`.
 
@@ -219,7 +251,9 @@ All under `/api/database/post-restore-scripts`; `{type}` is `mandatory` or
 | Method | Path | Body | Purpose |
 |--------|------|------|---------|
 | `GET` | `/repositories` | — | `{enabled, repositories}` |
-| `GET` | `?repository=` | — | `{mandatory, optional, mandatoryConfigured, optionalConfigured, sharedWith, writable}` |
+| `GET` | `?repository=` | — | `{mandatory, optional, mandatoryConfigured, optionalConfigured, sharedWith, writable, usesScriptsOf, linkCandidates}` |
+| `PUT` | `/link?repository=` | `{source}` | Use the scripts of `source` |
+| `DELETE` | `/link?repository=` | — | Use own scripts again |
 | `GET` | `/{type}/{filename}?repository=` | — | `{filename, mandatory, content, fileSize, lastModified}` |
 | `POST` | `/{type}?repository=` | `{filename, content}` | Create (`409` if it exists) |
 | `PUT` | `/{type}/{filename}?repository=` | `{content, lastModified}` | Update (`409 STALE_EDIT` if it changed) |

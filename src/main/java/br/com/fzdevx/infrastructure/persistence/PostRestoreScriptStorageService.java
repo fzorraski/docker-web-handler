@@ -43,6 +43,9 @@ public class PostRestoreScriptStorageService implements PostRestoreScriptStore {
     @Inject
     AllowedRepositoryResolver allowedRepositoryResolver;
 
+    @Inject
+    PostRestoreScriptLinkStore linkStore;
+
     /**
      * Serializes writes: the exists/last-modified checks and the write that follows
      * them must not interleave with another admin's change to the same file.
@@ -57,8 +60,7 @@ public class PostRestoreScriptStorageService implements PostRestoreScriptStore {
     @Override
     public List<String> repositories() {
         return allowedRepositoryResolver.getAllowed().stream()
-                .filter(repo -> scriptService.configuredDirectory(repo, true).isPresent()
-                        || scriptService.configuredDirectory(repo, false).isPresent())
+                .filter(scriptService::hasDatabase)
                 .toList();
     }
 
@@ -70,7 +72,29 @@ public class PostRestoreScriptStorageService implements PostRestoreScriptStore {
                 scriptService.configuredDirectory(repository, true).isPresent(),
                 scriptService.configuredDirectory(repository, false).isPresent(),
                 sharedWith(repository),
-                true);
+                true,
+                linkStore.sourceOf(repository).orElse(null),
+                List.of());
+    }
+
+    @Override
+    public Optional<String> sourceOf(String repository) {
+        return linkStore.sourceOf(repository);
+    }
+
+    @Override
+    public List<String> followersOf(String repository) {
+        return linkStore.followersOf(repository);
+    }
+
+    @Override
+    public void link(String repository, String source) {
+        linkStore.link(repository, source);
+    }
+
+    @Override
+    public void unlink(String repository) {
+        linkStore.unlink(repository);
     }
 
     @Override
@@ -256,7 +280,7 @@ public class PostRestoreScriptStorageService implements PostRestoreScriptStore {
         if (own.isEmpty()) {
             return List.of();
         }
-        return allowedRepositoryResolver.getAllowed().stream()
+        return repositories().stream()
                 .filter(other -> !other.equals(repository))
                 .filter(other -> directories(other).stream().anyMatch(own::contains))
                 .toList();

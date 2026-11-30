@@ -92,6 +92,15 @@ class PostRestoreScriptControllerTest {
     }
 
     @Test
+    void linkAndUnlink_delegate() {
+        assertEquals(204, controller.link("myapp-qa", Map.of("source", "myapp")).getStatus());
+        assertEquals(204, controller.unlink("myapp-qa").getStatus());
+
+        verify(useCase).link("myapp-qa", "myapp");
+        verify(useCase).unlink("myapp-qa");
+    }
+
+    @Test
     void unknownType_isRejected() {
         assertThrows(InvalidInputException.class, () -> controller.read("other", "a.sql", "myapp"));
         assertThrows(InvalidInputException.class,

@@ -20,8 +20,12 @@ export interface ScriptListing {
   optionalConfigured: boolean
   /** other repositories reading the same directories: a change here changes them too */
   sharedWith: string[]
-  /** false when the directories are shared with a repository outside the caller's tenants */
+  /** false when the directories are shared with a repository outside the caller's tenants, or when linked */
   writable: boolean
+  /** the repository whose scripts this one uses; they are edited there */
+  usesScriptsOf: string | null
+  /** repositories this one could be linked to */
+  linkCandidates: string[]
 }
 
 export interface ScriptContent {
@@ -115,4 +119,14 @@ export async function deleteScript(repository: string, type: ScriptType, filenam
 
 export async function moveScript(repository: string, type: ScriptType, filename: string, target: { type: ScriptType; filename: string }): Promise<void> {
   return unwrap(await fetchWithAuth(fileUrl(repository, type, filename, '/move'), json('POST', target)))
+}
+
+/** Makes the repository use the scripts of `source` instead of its own. */
+export async function linkScripts(repository: string, source: string): Promise<void> {
+  return unwrap(await fetchWithAuth(`${API}/link?repository=${encodeURIComponent(repository)}`, json('PUT', { source })))
+}
+
+/** Makes the repository use its own scripts again. */
+export async function unlinkScripts(repository: string): Promise<void> {
+  return unwrap(await fetchWithAuth(`${API}/link?repository=${encodeURIComponent(repository)}`, { method: 'DELETE' }))
 }

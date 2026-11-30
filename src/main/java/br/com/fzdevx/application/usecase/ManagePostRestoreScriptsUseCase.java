@@ -43,11 +43,72 @@ public class ManagePostRestoreScriptsUseCase {
     public PostRestoreScriptListing list(String repository) {
         requireRepository(repository);
         PostRestoreScriptListing listing = store.list(repository);
-        // repositories outside the caller's tenants are not named, only counted against writability
+        // repositories outside the caller's tenants are not named
         List<String> visible = tenantEntitlements.filterDatabases(listing.sharedWith());
+        String source = listing.usesScriptsOf();
         return new PostRestoreScriptListing(listing.mandatory(), listing.optional(),
                 listing.mandatoryConfigured(), listing.optionalConfigured(),
-                visible, visible.size() == listing.sharedWith().size());
+                visible,
+                source == null && !sharedOutsideTenants(repository),
+                source,
+                source == null ? linkCandidates(repository) : List.of());
+    }
+
+    /**
+     * Makes {@code repository} use the scripts of {@code source}. Links are one
+     * level deep: a repository that is linked, or that others are linked to,
+     * cannot take part in a second link, so there is never a chain to follow.
+     */
+    public void link(String repository, String source) {
+        requireRepository(repository);
+        requireRepository(source);
+        if (repository.equals(source)) {
+            throw new InvalidInputException("A repository cannot use its own scripts through a link.");
+        }
+        if (store.sourceOf(source).isPresent()) {
+            throw new InvalidInputException("Repository '" + source
+                    + "' uses the scripts of another repository; link to that one instead.");
+        }
+        if (!store.followersOf(repository).isEmpty()) {
+            throw new InvalidInputException("Other repositories use the scripts of '" + repository
+                    + "'; it must keep its own.");
+        }
+        store.link(repository, source);
+        auditLogger.log("POST_RESTORE_SCRIPT_LINK", repository, "uses scripts of " + source);
+    }
+
+    /** Makes the repository use its own scripts again. */
+    public void unlink(String repository) {
+        requireRepository(repository);
+        String source = store.sourceOf(repository)
+                .orElseThrow(() -> new InvalidInputException("Repository '" + repository
+                        + "' already uses its own scripts."));
+        store.unlink(repository);
+        auditLogger.log("POST_RESTORE_SCRIPT_UNLINK", repository, "no longer uses scripts of " + source);
+    }
+
+    private List<String> linkCandidates(String repository) {
+        if (!store.followersOf(repository).isEmpty()) {
+            return List.of();
+        }
+        return repositories().stream()
+                .filter(candidate -> !candidate.equals(repository))
+                .filter(candidate -> store.sourceOf(candidate).isEmpty())
+                .toList();
+    }
+
+    /**
+     * Whether the directories are also read by a repository the caller has no
+     * access to, through configuration. Repositories that chose to link to this
+     * one do not count: linking is their consent to its scripts, and it must not
+     * let them lock this repository's own admins out.
+     */
+    private boolean sharedOutsideTenants(String repository) {
+        List<String> followers = store.followersOf(repository);
+        List<String> shared = store.sharedWith(repository).stream()
+                .filter(other -> !followers.contains(other))
+                .toList();
+        return tenantEntitlements.filterDatabases(shared).size() != shared.size();
     }
 
     public PostRestoreScriptContent read(String repository, boolean mandatory, String filename) {
@@ -118,8 +179,12 @@ public class ManagePostRestoreScriptsUseCase {
      */
     private void requireWritable(String repository) {
         requireRepository(repository);
-        List<String> shared = store.sharedWith(repository);
-        if (tenantEntitlements.filterDatabases(shared).size() != shared.size()) {
+        Optional<String> source = store.sourceOf(repository);
+        if (source.isPresent()) {
+            throw new InvalidInputException("Repository '" + repository + "' uses the scripts of '"
+                    + source.get() + "'; change them there.");
+        }
+        if (sharedOutsideTenants(repository)) {
             throw new AccessDeniedException(
                     "These scripts are shared with repositories outside your tenants and can only be changed "
                             + "by an administrator with access to all of them.");
