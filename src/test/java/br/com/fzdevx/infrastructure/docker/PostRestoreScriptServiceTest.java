@@ -73,6 +73,18 @@ class PostRestoreScriptServiceTest {
     // ----- discovery -------------------------------------------------------
 
     @Test
+    void numericPrefixTooLongForAnInt_doesNotHideTheOtherScripts() throws Exception {
+        script(mandatoryDir, "01-clean.sql");
+        script(mandatoryDir, "20261130120000-fix.sql");
+        script(mandatoryDir, "02-ports.sql");
+
+        List<String> names = service.discoverMandatoryScripts("myapp").stream()
+                .map(PostRestoreScriptInfo::getFilename).toList();
+
+        assertEquals(List.of("01-clean.sql", "02-ports.sql", "20261130120000-fix.sql"), names);
+    }
+
+    @Test
     void discovery_marksMandatoryScripts_andOrdersByNumericPrefix() throws Exception {
         script(mandatoryDir, "10-second.sql");
         script(mandatoryDir, "02-first.sql");

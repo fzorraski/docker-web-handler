@@ -8,6 +8,7 @@ import br.com.fzdevx.domain.exception.EntityNotFoundException;
 import br.com.fzdevx.domain.exception.InvalidInputException;
 import br.com.fzdevx.domain.exception.OperationInProgressException;
 import br.com.fzdevx.domain.exception.RateLimitedException;
+import br.com.fzdevx.domain.exception.StaleEditException;
 import io.quarkus.logging.Log;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.MediaType;
@@ -68,6 +69,7 @@ public class GlobalExceptionMapper implements ExceptionMapper<Exception> {
             case OperationInProgressException e -> 409;
             case RateLimitedException e -> 429;
             case AccessDeniedException e -> 403;
+            case StaleEditException e -> 409;
             default -> 500;
         };
     }

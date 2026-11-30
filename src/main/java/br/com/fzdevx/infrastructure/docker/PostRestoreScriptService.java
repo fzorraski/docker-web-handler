@@ -412,9 +412,23 @@ public class PostRestoreScriptService {
     private int extractSortOrder(String filename) {
         Matcher m = NUMERIC_PREFIX.matcher(filename);
         if (m.find()) {
-            return Integer.parseInt(m.group(1));
+            try {
+                return Integer.parseInt(m.group(1));
+            } catch (NumberFormatException e) {
+                // a prefix too long for an int (e.g. a timestamp) must not abort the
+                // listing: that would silently drop the scripts not yet enumerated
+                return Integer.MAX_VALUE;
+            }
         }
         return Integer.MAX_VALUE;
+    }
+
+    /**
+     * The directory configured for the repository's mandatory or optional scripts,
+     * whether or not it exists on disk yet. Empty when none is configured.
+     */
+    public Optional<Path> configuredDirectory(String repository, boolean mandatory) {
+        return (mandatory ? getMandatoryDir(repository) : getOptionalDir(repository)).map(Path::of);
     }
 
     private Optional<String> getMandatoryDir(String repository) {

@@ -39,7 +39,7 @@ public class AuthorizationFilter implements ContainerRequestFilter {
      */
     private static final Set<Class<?>> RBAC_ONLY_RESOURCES =
             Set.of(UserController.class, RoleController.class, SettingsController.class,
-                    TenantController.class);
+                    TenantController.class, PostRestoreScriptController.class);
 
     @Context
     ResourceInfo resourceInfo;

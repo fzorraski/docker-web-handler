@@ -4,7 +4,8 @@ package br.com.fzdevx.domain.exception;
 public sealed class DomainException extends RuntimeException
         permits EntityNotFoundException, DuplicateEntityException,
                 InvalidInputException, OperationInProgressException,
-                RateLimitedException, AccessDeniedException {
+                RateLimitedException, AccessDeniedException,
+                StaleEditException {
 
     private final String code;
 

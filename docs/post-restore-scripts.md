@@ -36,10 +36,16 @@ Use optional scripts for:
 
 ```
 Restore Dump/Snapshot
-    → Mandatory Scripts (all, in alphabetical filename order)
-    → Optional Scripts (selected, in alphabetical filename order)
+    → Scripts: every mandatory one plus the selected optional ones, as a single list
     → Migration (if configured)
 ```
+
+The list is ordered by the number at the start of the filename (`01-`, `02-`,
+...), then by filename; files without a leading number run last. Mandatory and
+optional scripts are sorted **together**, so `03-optional.sql` runs before
+`04-mandatory.sql`. A number too long to be an order (such as a timestamp)
+counts as no number. When both directories hold a file with the same name, the
+mandatory file is the one that runs.
 
 Scripts are executed via `psql -v ON_ERROR_STOP=1 -f` against the target
 database: the first SQL error ends the script with exit code 3, and psql's
@@ -155,6 +161,70 @@ post-restore-scripts.on-failure=continue
 repository.post-restore-mandatory-dir.myapp=/opt/scripts/myapp/mandatory
 repository.post-restore-optional-dir.myapp=/opt/scripts/myapp/optional
 ```
+
+---
+
+## Managing Scripts from the UI
+
+Scripts can be maintained from **Database → Scripts** instead of editing the
+data volume by hand. The tab lists the mandatory and optional scripts of the
+selected repository and offers:
+
+- **New script** — type a filename and the SQL.
+- **Upload .sql** — pick a file; its text opens in the editor for review before
+  saving. A file named like an existing script replaces that script's content.
+- **Edit** — change the SQL of an existing script.
+- **Rename or move** — change the filename (and with it the execution order) or
+  switch the script between mandatory and optional.
+- **Delete**.
+
+A change applies to the next restore of the repository. Files are replaced
+atomically, so a restore running at that moment gets either the old script or
+the new one, never part of it.
+
+### Access
+
+- The tab and its endpoints require the `POST_RESTORE_SCRIPTS_MANAGE`
+  permission. The built-in **SUPER_ADMIN** and **ADMIN** roles hold it;
+  **OPERATOR** and **VIEWER** do not. Grant it to other roles in
+  **Admin → Roles**. A built-in role that was customized before this permission
+  existed does not receive it automatically.
+- RBAC must be on (`app.auth.mode=rbac`). Without RBAC every permission check
+  passes, so the endpoints answer `404` and the tab is hidden.
+- `post-restore-scripts.enabled` must be `true`.
+- Only repositories listed in `allowed.run.repositories` with at least one script
+  directory configured are offered, limited to the caller's tenant entitlements.
+
+### Rules
+
+- Filenames: letters, digits, `.`, `-` and `_`, starting with a letter or digit
+  and ending in lower-case `.sql` (restores only discover `*.sql`).
+- Content: UTF-8 text, at most 1 MB. An existing file that is larger, not
+  UTF-8 or a symbolic link is listed and still runs, but cannot be opened in
+  the editor. An uploaded file in another encoding is refused, not converted.
+- Two people editing the same script: the second save is refused with
+  `409 STALE_EDIT` rather than overwriting the first.
+- When several repositories are configured with the same directories, the tab
+  names them: a change is shared by all of them. If one of those repositories
+  is outside the caller's tenants, the scripts are read-only for that caller
+  (`403`) and the other repository is not named.
+- Every change is audited: `POST_RESTORE_SCRIPT_CREATE`, `_UPDATE`, `_DELETE`
+  and `_MOVE`, with the target `<repository>/<mandatory|optional>/<filename>`.
+
+### Management Endpoints
+
+All under `/api/database/post-restore-scripts`; `{type}` is `mandatory` or
+`optional`.
+
+| Method | Path | Body | Purpose |
+|--------|------|------|---------|
+| `GET` | `/repositories` | — | `{enabled, repositories}` |
+| `GET` | `?repository=` | — | `{mandatory, optional, mandatoryConfigured, optionalConfigured, sharedWith, writable}` |
+| `GET` | `/{type}/{filename}?repository=` | — | `{filename, mandatory, content, fileSize, lastModified}` |
+| `POST` | `/{type}?repository=` | `{filename, content}` | Create (`409` if it exists) |
+| `PUT` | `/{type}/{filename}?repository=` | `{content, lastModified}` | Update (`409 STALE_EDIT` if it changed) |
+| `DELETE` | `/{type}/{filename}?repository=` | — | Delete |
+| `POST` | `/{type}/{filename}/move?repository=` | `{type, filename}` | Rename and/or move (`409` if the target exists) |
 
 ---
 

@@ -97,6 +97,19 @@ class AuthorizationFilterTest {
     }
 
     @Test
+    void filter_rbacDisabled_hidesPostRestoreScriptManagement() {
+        // without RBAC every permission check passes, so the script editor must not exist at all
+        when(rbacSettings.isRbacEnabled()).thenReturn(false);
+        doReturn(PostRestoreScriptController.class).when(resourceInfo).getResourceClass();
+
+        filter.filter(requestContext);
+
+        ArgumentCaptor<Response> captor = ArgumentCaptor.forClass(Response.class);
+        verify(requestContext).abortWith(captor.capture());
+        assertEquals(404, captor.getValue().getStatus());
+    }
+
+    @Test
     void filter_rbacDisabled_hidesUserAndRoleControllers() {
         when(rbacSettings.isRbacEnabled()).thenReturn(false);
         for (Class<?> resource : new Class<?>[]{UserController.class, RoleController.class}) {

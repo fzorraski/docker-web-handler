@@ -62,6 +62,14 @@ class BuiltInRolesTest {
     }
 
     @Test
+    void postRestoreScriptsManage_isAdminAndAbove() {
+        assertTrue(BuiltInRoles.superAdmin().hasPermission(Permission.POST_RESTORE_SCRIPTS_MANAGE));
+        assertTrue(BuiltInRoles.admin().hasPermission(Permission.POST_RESTORE_SCRIPTS_MANAGE));
+        assertFalse(BuiltInRoles.operator().hasPermission(Permission.POST_RESTORE_SCRIPTS_MANAGE));
+        assertFalse(BuiltInRoles.viewer().hasPermission(Permission.POST_RESTORE_SCRIPTS_MANAGE));
+    }
+
+    @Test
     void onlySuperAdmin_holdsSystemConfig() {
         assertTrue(BuiltInRoles.superAdmin().hasPermission(Permission.SYSTEM_CONFIG));
         assertFalse(BuiltInRoles.admin().hasPermission(Permission.SYSTEM_CONFIG));

@@ -390,6 +390,38 @@ class InputValidatorTest {
         assertTrue(InputValidator.validateContainerPath(path).isEmpty());
     }
 
+    // ---- validateScriptFilename / validateScriptContent ----
+
+    @ParameterizedTest
+    @ValueSource(strings = {"01-cleanup.sql", "create_user.SQL", "a.b-c_d.sql"})
+    void validateScriptFilename_valid_returnsEmpty(String filename) {
+        assertTrue(InputValidator.validateScriptFilename(filename).isEmpty());
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"   ", "../x.sql", "dir/x.sql", "dir\\x.sql", "x.sh", "x.sql.tmp",
+            ".hidden.sql", "with space.sql", "x..sql"})
+    void validateScriptFilename_invalid_returnsError(String filename) {
+        assertTrue(InputValidator.validateScriptFilename(filename).isPresent());
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"  \n ", "SELECT 1;\u0000"})
+    void validateScriptContent_blankOrBinary_returnsError(String content) {
+        assertTrue(InputValidator.validateScriptContent(content).isPresent());
+    }
+
+    @Test
+    void validateScriptContent_sizeIsMeasuredInUtf8Bytes() {
+        assertTrue(InputValidator.validateScriptContent("SELECT 1;").isEmpty());
+        assertTrue(InputValidator.validateScriptContent("a".repeat(1024 * 1024)).isEmpty());
+        assertTrue(InputValidator.validateScriptContent("a".repeat(1024 * 1024 + 1)).isPresent());
+        // 600k two-byte characters fit the character count but not the byte limit
+        assertTrue(InputValidator.validateScriptContent("é".repeat(600_000)).isPresent());
+    }
+
     // ---- validateUploadFilename ----
 
     @ParameterizedTest

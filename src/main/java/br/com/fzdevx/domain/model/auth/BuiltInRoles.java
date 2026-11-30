@@ -50,6 +50,9 @@ public final class BuiltInRoles {
         // without delete-own an operator could not even refresh a database their
         // own earlier restore created - the role's core daily workflow
         permissions.remove(Permission.DATABASE_DELETE);
+        // the post-restore scripts run on every restore of the repository, for
+        // everybody: changing them is an admin-and-above capability
+        permissions.remove(Permission.POST_RESTORE_SCRIPTS_MANAGE);
         return builtIn(OPERATOR_ID, "OPERATOR",
                 "Container, database, schedule, terminal and log operations. May delete or overwrite only "
                         + "databases they created themselves (no deletion of other databases, dumps or snapshots).",

@@ -363,6 +363,22 @@ public final class InputValidator {
         return Optional.empty();
     }
 
+    public static Optional<String> validateScriptContent(String content) {
+        if (content == null || content.isBlank()) {
+            return Optional.of("Script content is required.");
+        }
+        if (content.indexOf('\0') >= 0) {
+            return Optional.of("Script content must be plain text.");
+        }
+        // cheap upper bound first: a char is at most 3 UTF-8 bytes
+        if (content.length() > Constants.MAX_POST_RESTORE_SCRIPT_BYTES
+                || content.getBytes(java.nio.charset.StandardCharsets.UTF_8).length
+                        > Constants.MAX_POST_RESTORE_SCRIPT_BYTES) {
+            return Optional.of("Script exceeds the maximum size of 1 MB.");
+        }
+        return Optional.empty();
+    }
+
     public static Optional<String> validateLogFieldName(String fieldName) {
         if (fieldName == null || fieldName.isBlank()) {
             return Optional.empty();

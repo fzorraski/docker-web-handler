@@ -3,6 +3,7 @@ import type { DatabaseDump, DatabaseSnapshot } from '../types'
 import { listDumps, deleteDump, deleteDumpsBulk, getStorageInfo, getActiveRestores, updateDumpExpiration, updateDumpSharing, type ActiveRestore } from '../services/dumpService'
 import { listSnapshots, deleteSnapshot, deleteSnapshotsBulk, getSnapshotStorageInfo, getActiveSnapshots, updateSnapshotExpiration, updateSnapshotSharing, type ActiveSnapshot } from '../services/snapshotService'
 import { isManagedDatabasesEnabled } from '../services/managedDatabaseService'
+import { getScriptRepositories } from '../services/postRestoreScriptService'
 import { useNotification } from '../components/NotificationProvider'
 import { useAuth } from '../components/AuthProvider'
 import { P } from '../utils/permissions'
@@ -12,6 +13,7 @@ import HeroBanner from '../components/HeroBanner'
 import RestoreAttribution from '../components/RestoreAttribution'
 
 const DatabasesTab = lazy(() => import('../components/DatabasesTab'))
+const PostRestoreScriptsTab = lazy(() => import('../components/PostRestoreScriptsTab'))
 import UploadDumpModal from '../components/UploadDumpModal'
 import ShareResourceDialog from '../components/ShareResourceDialog'
 import RestoreDumpModal from '../components/RestoreDumpModal'
@@ -71,7 +73,7 @@ import {
   ListItemText,
   TablePagination,
 } from '@mui/material'
-import { Search, Delete, CloudUpload, Download, Restore, Timer, Storage, InsertDriveFile, CameraAlt, InfoOutlined, HelpOutline, CleaningServices, Warning, Edit, Close, Dns, Share } from '@mui/icons-material'
+import { Search, Delete, CloudUpload, Download, Restore, Timer, Storage, InsertDriveFile, CameraAlt, InfoOutlined, HelpOutline, CleaningServices, Warning, Edit, Close, Dns, Share, Code } from '@mui/icons-material'
 
 type PendingDelete =
   | { kind: 'dump'; dump: DatabaseDump }
@@ -87,6 +89,8 @@ export default function DatabasePage() {
   const canDbDelete = hasPermission(P.DATABASE_DELETE)
   const canDbUpload = hasPermission(P.DATABASE_UPLOAD)
   const canViewAudit = hasPermission(P.AUDIT_VIEW)
+  // RBAC only: without it every permission check passes and the backend hides the endpoints
+  const canManageScripts = rbacEnabled && hasPermission(P.POST_RESTORE_SCRIPTS_MANAGE)
   const tenants = useTenants()
   const [shareTarget, setShareTarget] = useState<{ kind: 'dump' | 'snapshot'; id: string; name: string; tenantId: string | null; sharedWith: string[] } | null>(null)
   const { t } = useTranslation()
@@ -99,11 +103,16 @@ export default function DatabasePage() {
   const [dbManagedEnabled, setDbManagedEnabled] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
 
-  type TabId = 'databases' | 'backups' | 'snapshots'
-  const tabOrder: TabId[] = useMemo(() => {
-    if (dbManagedEnabled) return ['databases', 'backups', 'snapshots']
-    return ['backups', 'snapshots']
-  }, [dbManagedEnabled])
+  // null until the backend confirms the post-restore scripts feature is on
+  const [scriptRepositories, setScriptRepositories] = useState<string[] | null>(null)
+
+  type TabId = 'databases' | 'backups' | 'snapshots' | 'scripts'
+  const tabOrder: TabId[] = useMemo(() => [
+    ...(dbManagedEnabled ? ['databases' as const] : []),
+    'backups',
+    'snapshots',
+    ...(canManageScripts && scriptRepositories !== null ? ['scripts' as const] : []),
+  ], [dbManagedEnabled, canManageScripts, scriptRepositories])
   const activeTab = tabOrder[activeTabIndex] ?? tabOrder[0]
 
   // --- Dumps state ---
@@ -230,6 +239,14 @@ export default function DatabasePage() {
     loadSnapshots()
     isManagedDatabasesEnabled().then(setDbManagedEnabled).catch(() => setDbManagedEnabled(false))
   }, [loadDumps, loadSnapshots])
+
+  useEffect(() => {
+    if (!canManageScripts) {
+      setScriptRepositories(null)
+      return
+    }
+    getScriptRepositories().then(r => setScriptRepositories(r.enabled ? r.repositories : null))
+  }, [canManageScripts])
 
   useEffect(() => {
     const check = () => {
@@ -458,6 +475,8 @@ export default function DatabasePage() {
                 return <Tab key="backups" icon={<CloudUpload />} iconPosition="start" label={t('database.dumpsTab', { count: dumps.length })} />
               case 'snapshots':
                 return <Tab key="snapshots" icon={<CameraAlt />} iconPosition="start" label={t('database.snapshotsTab', { count: snapshots.length })} />
+              case 'scripts':
+                return <Tab key="scripts" icon={<Code />} iconPosition="start" label={t('database.scriptsTab')} />
             }
           })}
         </Tabs>
@@ -466,6 +485,7 @@ export default function DatabasePage() {
             {activeTab === 'databases' && t('database.databasesTabDesc')}
             {activeTab === 'backups' && t('database.dumpsTabDesc')}
             {activeTab === 'snapshots' && t('database.snapshotsTabDesc')}
+            {activeTab === 'scripts' && t('database.scriptsTabDesc')}
           </Typography>
           <IconButton size="small" onClick={() => setHelpOpen(true)} sx={{ color: 'text.disabled' }}>
             <HelpOutline sx={{ fontSize: 18 }} />
@@ -478,6 +498,7 @@ export default function DatabasePage() {
             {activeTab === 'databases' && t('database.databasesTab')}
             {activeTab === 'backups' && t('database.dumpsTab', { count: dumps.length })}
             {activeTab === 'snapshots' && t('database.snapshotsTab', { count: snapshots.length })}
+            {activeTab === 'scripts' && t('database.scriptsTab')}
             <IconButton onClick={() => setHelpOpen(false)} sx={{ ml: 'auto' }}>
               <Close />
             </IconButton>
@@ -487,6 +508,7 @@ export default function DatabasePage() {
               <span dangerouslySetInnerHTML={{ __html:
                 activeTab === 'databases' ? t('database.databasesTabHelp')
                 : activeTab === 'backups' ? t('database.dumpsTabHelp')
+                : activeTab === 'scripts' ? t('database.scriptsTabHelp')
                 : t('database.snapshotsTabHelp')
               }} />
             </Typography>
@@ -1051,6 +1073,12 @@ export default function DatabasePage() {
         {activeTab === 'databases' && (
           <Suspense fallback={<CircularProgress size={28} sx={{ display: 'block', mx: 'auto', my: 4 }} />}>
             <DatabasesTab />
+          </Suspense>
+        )}
+
+        {activeTab === 'scripts' && (
+          <Suspense fallback={<CircularProgress size={28} sx={{ display: 'block', mx: 'auto', my: 4 }} />}>
+            <PostRestoreScriptsTab repositories={scriptRepositories ?? []} />
           </Suspense>
         )}
       </Box>
