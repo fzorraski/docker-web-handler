@@ -69,8 +69,6 @@ public class PostRestoreScriptStorageService implements PostRestoreScriptStore {
         return new PostRestoreScriptListing(
                 scriptService.discoverMandatoryScripts(repository),
                 scriptService.discoverOptionalScripts(repository),
-                scriptService.configuredDirectory(repository, true).isPresent(),
-                scriptService.configuredDirectory(repository, false).isPresent(),
                 sharedWith(repository),
                 true,
                 linkStore.sourceOf(repository).orElse(null),
@@ -99,7 +97,8 @@ public class PostRestoreScriptStorageService implements PostRestoreScriptStore {
 
     @Override
     public PostRestoreScriptContent read(String repository, boolean mandatory, String filename) {
-        Path file = editableFile(repository, mandatory, filename);
+        // the only operation that follows a link: a linked repository shows its source's scripts
+        Path file = editableFile(scriptService.directory(repository, mandatory), filename);
         try {
             return load(file, mandatory);
         } catch (IOException e) {
@@ -109,7 +108,7 @@ public class PostRestoreScriptStorageService implements PostRestoreScriptStore {
 
     @Override
     public PostRestoreScriptContent create(String repository, boolean mandatory, String filename, String content) {
-        Path file = resolveFile(repository, mandatory, filename);
+        Path file = resolveFile(ownDirectory(repository, mandatory), filename);
         writeLock.lock();
         try {
             if (Files.exists(file)) {
@@ -130,7 +129,7 @@ public class PostRestoreScriptStorageService implements PostRestoreScriptStore {
                                            String content, long expectedLastModified) {
         writeLock.lock();
         try {
-            Path file = editableFile(repository, mandatory, filename);
+            Path file = editableFile(ownDirectory(repository, mandatory), filename);
             if (Files.getLastModifiedTime(file).toMillis() != expectedLastModified) {
                 throw new StaleEditException("Script '" + filename
                         + "' was changed by someone else after you opened it.");
@@ -148,7 +147,7 @@ public class PostRestoreScriptStorageService implements PostRestoreScriptStore {
     public void delete(String repository, boolean mandatory, String filename) {
         writeLock.lock();
         try {
-            Files.delete(existingFile(repository, mandatory, filename));
+            Files.delete(existingFile(ownDirectory(repository, mandatory), filename));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } finally {
@@ -161,8 +160,8 @@ public class PostRestoreScriptStorageService implements PostRestoreScriptStore {
                      boolean targetMandatory, String targetFilename) {
         writeLock.lock();
         try {
-            Path source = existingFile(repository, mandatory, filename);
-            Path target = resolveFile(repository, targetMandatory, targetFilename);
+            Path source = existingFile(ownDirectory(repository, mandatory), filename);
+            Path target = resolveFile(ownDirectory(repository, targetMandatory), targetFilename);
             if (source.equals(target)) {
                 throw new InvalidInputException("The script already has that name and type.");
             }
@@ -234,8 +233,8 @@ public class PostRestoreScriptStorageService implements PostRestoreScriptStore {
     }
 
     /** The script entry itself, which may be a symbolic link: delete and move act on the entry. */
-    private Path existingFile(String repository, boolean mandatory, String filename) {
-        Path file = resolveFile(repository, mandatory, filename);
+    private Path existingFile(Path dir, String filename) {
+        Path file = resolveFile(dir, filename);
         if (!Files.isRegularFile(file)) {
             throw new EntityNotFoundException("Script '" + filename + "' was not found.");
         }
@@ -248,8 +247,8 @@ public class PostRestoreScriptStorageService implements PostRestoreScriptStore {
      * and saving would replace the link with a private copy, detaching it from
      * whatever else shares the target.
      */
-    private Path editableFile(String repository, boolean mandatory, String filename) {
-        Path file = existingFile(repository, mandatory, filename);
+    private Path editableFile(Path dir, String filename) {
+        Path file = existingFile(dir, filename);
         if (Files.isSymbolicLink(file)) {
             throw new InvalidInputException("Script '" + filename
                     + "' is a symbolic link and cannot be opened in the editor.");
@@ -258,10 +257,7 @@ public class PostRestoreScriptStorageService implements PostRestoreScriptStore {
     }
 
     /** The filename is already validated; the containment check is a second fence against traversal. */
-    private Path resolveFile(String repository, boolean mandatory, String filename) {
-        Path dir = directory(repository, mandatory)
-                .orElseThrow(() -> new EntityNotFoundException("No " + label(mandatory)
-                        + " script directory is configured for repository '" + repository + "'."));
+    private Path resolveFile(Path dir, String filename) {
         Path file = dir.resolve(filename).normalize();
         if (!dir.equals(file.getParent())) {
             throw new InvalidInputException("Invalid script filename.");
@@ -269,17 +265,19 @@ public class PostRestoreScriptStorageService implements PostRestoreScriptStore {
         return file;
     }
 
-    private Optional<Path> directory(String repository, boolean mandatory) {
-        return scriptService.configuredDirectory(repository, mandatory)
-                .map(dir -> dir.toAbsolutePath().normalize());
+    /**
+     * Where changes for the repository are written: always its own directory,
+     * never a linked one. The use case refuses writes to a linked repository,
+     * but a link created between that check and the write must not redirect
+     * the file into another repository's scripts.
+     */
+    private Path ownDirectory(String repository, boolean mandatory) {
+        return scriptService.ownDirectory(repository, mandatory).toAbsolutePath().normalize();
     }
 
     @Override
     public List<String> sharedWith(String repository) {
         List<Path> own = directories(repository);
-        if (own.isEmpty()) {
-            return List.of();
-        }
         return repositories().stream()
                 .filter(other -> !other.equals(repository))
                 .filter(other -> directories(other).stream().anyMatch(own::contains))
@@ -287,9 +285,8 @@ public class PostRestoreScriptStorageService implements PostRestoreScriptStore {
     }
 
     private List<Path> directories(String repository) {
-        return java.util.stream.Stream.of(directory(repository, true), directory(repository, false))
-                .flatMap(Optional::stream)
-                .toList();
+        return List.of(scriptService.directory(repository, true).toAbsolutePath().normalize(),
+                scriptService.directory(repository, false).toAbsolutePath().normalize());
     }
 
     private static String label(boolean mandatory) {

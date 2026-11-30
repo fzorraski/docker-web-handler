@@ -43,36 +43,30 @@ public class ManagePostRestoreScriptsUseCase {
     public PostRestoreScriptListing list(String repository) {
         requireRepository(repository);
         PostRestoreScriptListing listing = store.list(repository);
+        List<String> followers = store.followersOf(repository);
         // repositories outside the caller's tenants are not named
         List<String> visible = tenantEntitlements.filterDatabases(listing.sharedWith());
+        // the source of a link is named even to a caller without access to it: its
+        // scripts run on this repository's restores, and that was set by someone
+        // entitled to both (see link)
         String source = listing.usesScriptsOf();
         return new PostRestoreScriptListing(listing.mandatory(), listing.optional(),
-                listing.mandatoryConfigured(), listing.optionalConfigured(),
                 visible,
-                source == null && !sharedOutsideTenants(repository),
+                source == null && !sharedOutsideTenants(listing.sharedWith(), followers),
                 source,
-                source == null ? linkCandidates(repository) : List.of());
+                source == null && followers.isEmpty() ? linkCandidates(repository) : List.of());
     }
 
     /**
-     * Makes {@code repository} use the scripts of {@code source}. Links are one
-     * level deep: a repository that is linked, or that others are linked to,
-     * cannot take part in a second link, so there is never a chain to follow.
+     * Makes {@code repository} use the scripts of {@code source}. From then on
+     * whoever may edit the source's scripts decides what runs on this
+     * repository's restores, so a link between repositories that different
+     * tenants use is left to an administrator of all tenants.
      */
     public void link(String repository, String source) {
         requireRepository(repository);
         requireRepository(source);
-        if (repository.equals(source)) {
-            throw new InvalidInputException("A repository cannot use its own scripts through a link.");
-        }
-        if (store.sourceOf(source).isPresent()) {
-            throw new InvalidInputException("Repository '" + source
-                    + "' uses the scripts of another repository; link to that one instead.");
-        }
-        if (!store.followersOf(repository).isEmpty()) {
-            throw new InvalidInputException("Other repositories use the scripts of '" + repository
-                    + "'; it must keep its own.");
-        }
+        requireLinkable(repository, source);
         store.link(repository, source);
         auditLogger.log("POST_RESTORE_SCRIPT_LINK", repository, "uses scripts of " + source);
     }
@@ -87,25 +81,33 @@ public class ManagePostRestoreScriptsUseCase {
         auditLogger.log("POST_RESTORE_SCRIPT_UNLINK", repository, "no longer uses scripts of " + source);
     }
 
-    private List<String> linkCandidates(String repository) {
-        if (!store.followersOf(repository).isEmpty()) {
-            return List.of();
+    private void requireLinkable(String repository, String source) {
+        if (!linkable(repository, source)) {
+            throw new AccessDeniedException("These repositories are used by different tenants; only an "
+                    + "administrator with access to all tenants can link them.");
         }
+    }
+
+    private boolean linkable(String repository, String source) {
+        return tenantEntitlements.bypass() || tenantEntitlements.sameDatabaseAudience(repository, source);
+    }
+
+    private List<String> linkCandidates(String repository) {
         return repositories().stream()
                 .filter(candidate -> !candidate.equals(repository))
                 .filter(candidate -> store.sourceOf(candidate).isEmpty())
+                .filter(candidate -> linkable(repository, candidate))
                 .toList();
     }
 
     /**
      * Whether the directories are also read by a repository the caller has no
-     * access to, through configuration. Repositories that chose to link to this
-     * one do not count: linking is their consent to its scripts, and it must not
-     * let them lock this repository's own admins out.
+     * access to, through configuration. Repositories linked to this one do not
+     * count: the link was a decision to run this repository's scripts, and it
+     * must not lock this repository's own admins out.
      */
-    private boolean sharedOutsideTenants(String repository) {
-        List<String> followers = store.followersOf(repository);
-        List<String> shared = store.sharedWith(repository).stream()
+    private boolean sharedOutsideTenants(List<String> sharedWith, List<String> followers) {
+        List<String> shared = sharedWith.stream()
                 .filter(other -> !followers.contains(other))
                 .toList();
         return tenantEntitlements.filterDatabases(shared).size() != shared.size();
@@ -184,7 +186,7 @@ public class ManagePostRestoreScriptsUseCase {
             throw new InvalidInputException("Repository '" + repository + "' uses the scripts of '"
                     + source.get() + "'; change them there.");
         }
-        if (sharedOutsideTenants(repository)) {
+        if (sharedOutsideTenants(store.sharedWith(repository), store.followersOf(repository))) {
             throw new AccessDeniedException(
                     "These scripts are shared with repositories outside your tenants and can only be changed "
                             + "by an administrator with access to all of them.");

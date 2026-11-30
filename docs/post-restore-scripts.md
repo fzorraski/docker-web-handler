@@ -198,10 +198,18 @@ of another repository* on the tab; *Use own scripts* undoes it.
 - Its own files stay on disk and are used again if the link is removed.
 - Links are one level deep: a linked repository, or one that others are linked
   to, cannot be linked again.
-- Linking needs access to both repositories. A repository that links to another
-  accepts that repository's scripts; it does not restrict who may edit them.
+- Linking needs access to both repositories. From then on, whoever may edit the
+  source's scripts decides what runs on the linked repository's restores. For
+  that reason two repositories that are not used by exactly the same tenants
+  can only be linked by an administrator with access to all tenants
+  (`TENANTS_VIEW_ALL`). The linked repository's admins see the source's name and
+  scripts, and can always go back to their own scripts.
+- A restore keeps the scripts it listed when it started, even if the link is
+  changed while it runs.
 - Links are stored in `<post-restore-scripts.dir>/.links.json`. If that file
-  cannot be read, restores fail instead of running without scripts.
+  cannot be read, or a link points at a repository that has no script folder
+  any more, restores fail instead of running without scripts. A file replaced
+  on disk (for example from a backup) is picked up without a restart.
 - Audited as `POST_RESTORE_SCRIPT_LINK` and `POST_RESTORE_SCRIPT_UNLINK`.
 
 The tab warns when a repository has no mandatory scripts, since its restores
@@ -251,7 +259,7 @@ All under `/api/database/post-restore-scripts`; `{type}` is `mandatory` or
 | Method | Path | Body | Purpose |
 |--------|------|------|---------|
 | `GET` | `/repositories` | — | `{enabled, repositories}` |
-| `GET` | `?repository=` | — | `{mandatory, optional, mandatoryConfigured, optionalConfigured, sharedWith, writable, usesScriptsOf, linkCandidates}` |
+| `GET` | `?repository=` | — | `{mandatory, optional, sharedWith, writable, usesScriptsOf, linkCandidates}` |
 | `PUT` | `/link?repository=` | `{source}` | Use the scripts of `source` |
 | `DELETE` | `/link?repository=` | — | Use own scripts again |
 | `GET` | `/{type}/{filename}?repository=` | — | `{filename, mandatory, content, fileSize, lastModified}` |

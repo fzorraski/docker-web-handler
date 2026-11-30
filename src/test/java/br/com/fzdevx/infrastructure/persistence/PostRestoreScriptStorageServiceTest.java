@@ -5,10 +5,10 @@ import br.com.fzdevx.domain.exception.EntityNotFoundException;
 import br.com.fzdevx.domain.exception.InvalidInputException;
 import br.com.fzdevx.domain.exception.StaleEditException;
 import br.com.fzdevx.domain.model.PostRestoreScriptContent;
-import br.com.fzdevx.domain.model.PostRestoreScriptInfo;
 import br.com.fzdevx.domain.model.PostRestoreScriptListing;
 import br.com.fzdevx.infrastructure.config.AllowedRepositoryResolver;
 import br.com.fzdevx.infrastructure.docker.PostRestoreScriptService;
+import org.eclipse.microprofile.config.Config;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -22,7 +22,7 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -33,40 +33,38 @@ class PostRestoreScriptStorageServiceTest {
     Path mandatoryDir;
     Path optionalDir;
 
-    PostRestoreScriptService scriptService;
     PostRestoreScriptStorageService store;
     PostRestoreScriptLinkStore linkStore;
 
     @BeforeEach
     void setUp() {
-        mandatoryDir = root.resolve("myapp/mandatory");
-        optionalDir = root.resolve("myapp/optional");
+        mandatoryDir = root.resolve("custom/myapp/mandatory");
+        optionalDir = root.resolve("custom/myapp/optional");
 
-        scriptService = mock(PostRestoreScriptService.class);
-        when(scriptService.configuredDirectory(anyString(), anyBoolean())).thenReturn(Optional.empty());
-        configure("myapp", mandatoryDir, optionalDir);
-        // a second repository pointed at the same folders, as production does for the QA repository
-        configure("myapp-qa", mandatoryDir, optionalDir);
+        Config config = mock(Config.class);
+        when(config.getOptionalValue(anyString(), eq(String.class))).thenReturn(Optional.empty());
+        // "myapp" and "myapp-qa" are pointed at the same folders by explicit overrides;
+        // "other" follows the convention; "bare" has no PostgreSQL server
+        for (String repository : List.of("myapp", "myapp-qa")) {
+            when(config.getOptionalValue("repository.post-restore-mandatory-dir." + repository, String.class))
+                    .thenReturn(Optional.of(mandatoryDir.toString()));
+            when(config.getOptionalValue("repository.post-restore-optional-dir." + repository, String.class))
+                    .thenReturn(Optional.of(optionalDir.toString()));
+        }
+        for (String repository : List.of("myapp", "myapp-qa", "other")) {
+            when(config.getOptionalValue("repository.pg-host." + repository, String.class))
+                    .thenReturn(Optional.of("db.internal"));
+        }
 
         AllowedRepositoryResolver resolver = mock(AllowedRepositoryResolver.class);
         when(resolver.getAllowed()).thenReturn(List.of("myapp", "myapp-qa", "other", "bare"));
-        when(scriptService.configuredDirectory("other", false)).thenReturn(Optional.of(root.resolve("other/optional")));
 
+        String scriptsDir = root.resolve("scripts").toString();
+        linkStore = new PostRestoreScriptLinkStore(scriptsDir);
         store = new PostRestoreScriptStorageService();
-        store.scriptService = scriptService;
+        store.scriptService = new PostRestoreScriptService(config, linkStore, scriptsDir);
         store.allowedRepositoryResolver = resolver;
-        linkStore = new PostRestoreScriptLinkStore();
-        linkStore.scriptsDir = root.toString();
         store.linkStore = linkStore;
-        // "bare" is an allowed repository without a PostgreSQL server: nothing is restored for it
-        for (String repository : List.of("myapp", "myapp-qa", "other")) {
-            when(scriptService.hasDatabase(repository)).thenReturn(true);
-        }
-    }
-
-    private void configure(String repository, Path mandatory, Path optional) {
-        when(scriptService.configuredDirectory(repository, true)).thenReturn(Optional.of(mandatory));
-        when(scriptService.configuredDirectory(repository, false)).thenReturn(Optional.of(optional));
     }
 
     private List<String> filesIn(Path dir) throws Exception {
@@ -82,22 +80,44 @@ class PostRestoreScriptStorageServiceTest {
 
     @Test
     void list_reportsRepositoriesSharingTheSameDirectories() {
-        when(scriptService.discoverMandatoryScripts("myapp"))
-                .thenReturn(List.of(new PostRestoreScriptInfo("01-a.sql", 1, 9, true)));
-        when(scriptService.discoverOptionalScripts("myapp")).thenReturn(List.of());
+        store.create("myapp", true, "01-a.sql", "SELECT 1;");
 
         PostRestoreScriptListing listing = store.list("myapp");
 
         assertEquals(1, listing.mandatory().size());
-        assertTrue(listing.mandatoryConfigured());
-        assertTrue(listing.optionalConfigured());
         assertEquals(List.of("myapp-qa"), listing.sharedWith());
 
         PostRestoreScriptListing other = store.list("other");
-        assertFalse(other.mandatoryConfigured());
-        assertTrue(other.optionalConfigured());
+        assertTrue(other.mandatory().isEmpty());
         assertTrue(other.sharedWith().isEmpty());
         assertNull(other.usesScriptsOf());
+    }
+
+    @Test
+    void repositoryWithoutAnyDirectorySetting_getsItsFolderOnFirstSave() throws Exception {
+        store.create("other", true, "01-a.sql", "SELECT 1;");
+
+        assertEquals("SELECT 1;", Files.readString(root.resolve("scripts/other/mandatory/01-a.sql")));
+        assertEquals(1, store.list("other").mandatory().size());
+    }
+
+    @Test
+    void linkedRepository_showsItsSourcesScripts_butWritesNeverLandThere() throws Exception {
+        store.create("myapp", true, "01-a.sql", "SELECT 'source';");
+        store.link("other", "myapp");
+
+        assertEquals("SELECT 'source';", store.read("other", true, "01-a.sql").content());
+        assertEquals(List.of("myapp", "myapp-qa"), store.list("other").sharedWith());
+
+        // the use case refuses writes to a linked repository; if a link appears between
+        // that check and the write, the file must still go to the repository's own folder
+        store.create("other", true, "02-late.sql", "SELECT 'late';");
+        assertEquals(List.of("01-a.sql"), filesIn(mandatoryDir));
+        assertTrue(Files.exists(root.resolve("scripts/other/mandatory/02-late.sql")));
+        assertThrows(EntityNotFoundException.class, () -> store.delete("other", true, "01-a.sql"));
+        assertThrows(EntityNotFoundException.class,
+                () -> store.update("other", true, "01-a.sql", "SELECT 'hijack';", 0));
+        assertEquals("SELECT 'source';", Files.readString(mandatoryDir.resolve("01-a.sql")));
     }
 
     @Test
@@ -141,17 +161,11 @@ class PostRestoreScriptStorageServiceTest {
     }
 
     @Test
-    void create_unconfiguredDirectory_isNotFound() {
-        assertThrows(EntityNotFoundException.class, () -> store.create("other", true, "a.sql", "SELECT 1;"));
-        assertThrows(EntityNotFoundException.class, () -> store.create("bare", false, "a.sql", "SELECT 1;"));
-    }
-
-    @Test
     void traversalFilename_neverLeavesTheDirectory() {
         // the use case rejects these earlier; the store must hold on its own
         assertThrows(InvalidInputException.class, () -> store.create("myapp", true, "../escaped.sql", "SELECT 1;"));
         assertThrows(InvalidInputException.class, () -> store.create("myapp", true, "sub/x.sql", "SELECT 1;"));
-        assertFalse(Files.exists(root.resolve("myapp/escaped.sql")));
+        assertFalse(Files.exists(root.resolve("custom/myapp/escaped.sql")));
     }
 
     @Test

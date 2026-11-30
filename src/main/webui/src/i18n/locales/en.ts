@@ -1402,7 +1402,6 @@ const en = {
     readOnly: 'These scripts are shared with repositories outside your tenants. Only an administrator with access to all of them can change them.',
     tooLarge: 'The script exceeds the maximum size of 1 MB.',
     empty: 'No scripts.',
-    notConfigured: 'No directory is configured for this type in this repository.',
     noRepositories: 'No repository has a post-restore script directory configured.',
     sharedWith: 'These scripts are also used by: {{repositories}}. Changes here affect those repositories too.',
     shadowed: 'Shadowed',

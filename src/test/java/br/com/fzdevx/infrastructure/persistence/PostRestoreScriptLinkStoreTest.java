@@ -1,10 +1,12 @@
 package br.com.fzdevx.infrastructure.persistence;
 
+import br.com.fzdevx.domain.exception.InvalidInputException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -16,9 +18,7 @@ class PostRestoreScriptLinkStoreTest {
     @TempDir Path root;
 
     private PostRestoreScriptLinkStore store() {
-        PostRestoreScriptLinkStore store = new PostRestoreScriptLinkStore();
-        store.scriptsDir = root.resolve("scripts").toString();
-        return store;
+        return new PostRestoreScriptLinkStore(root.resolve("scripts").toString());
     }
 
     @Test
@@ -56,5 +56,39 @@ class PostRestoreScriptLinkStoreTest {
         assertThrows(IllegalStateException.class, () -> store.sourceOf("app"));
         assertThrows(IllegalStateException.class, () -> store.link("a", "b"));
         assertEquals("{ not json", Files.readString(root.resolve("scripts/.links.json")));
+    }
+
+    @Test
+    void links_areOneLevelDeep() {
+        PostRestoreScriptLinkStore store = store();
+        store.link("qa", "base");
+
+        assertThrows(InvalidInputException.class, () -> store.link("base", "base"));
+        // no chain: the source may not itself be linked...
+        assertThrows(InvalidInputException.class, () -> store.link("dev", "qa"));
+        // ...and a repository others depend on keeps its own scripts (this also rules out base <-> qa)
+        assertThrows(InvalidInputException.class, () -> store.link("base", "other"));
+        assertThrows(InvalidInputException.class, () -> store.link("base", "qa"));
+
+        assertEquals(Optional.of("base"), store.sourceOf("qa"));
+        assertTrue(store.sourceOf("base").isEmpty());
+        assertTrue(store.sourceOf("dev").isEmpty());
+    }
+
+    @Test
+    void fileReplacedOnDisk_isPickedUpWithoutARestart_andNotOverwritten() throws Exception {
+        PostRestoreScriptLinkStore store = store();
+        store.link("dev", "base");
+
+        // e.g. the scripts volume restored from a backup while the application runs
+        Path file = root.resolve("scripts/.links.json");
+        Files.writeString(file, "{\"qa\":\"base\"}");
+        Files.setLastModifiedTime(file, FileTime.fromMillis(Files.getLastModifiedTime(file).toMillis() + 5_000));
+
+        assertEquals(Optional.of("base"), store.sourceOf("qa"));
+        assertTrue(store.sourceOf("dev").isEmpty());
+
+        store.link("other", "base");
+        assertEquals(Optional.of("base"), store().sourceOf("qa"));
     }
 }

@@ -174,12 +174,9 @@ export default function PostRestoreScriptsTab({ repositories }: { repositories: 
 
   const moveName = moveTo.filename.trim()
   const moveChanged = moveSource !== null && (moveName !== moveSource.filename || moveTo.type !== moveSource.type)
-  const moveTypeAvailable = (type: ScriptType) =>
-    type === 'mandatory' ? listing?.mandatoryConfigured : listing?.optionalConfigured
 
   function renderSection(type: ScriptType) {
     const scripts = scriptsOf(type)
-    const configured = type === 'mandatory' ? listing?.mandatoryConfigured : listing?.optionalConfigured
     const writable = listing?.writable ?? false
     const mandatoryNames = new Set((listing?.mandatory ?? []).map(s => s.filename))
     return (
@@ -189,7 +186,7 @@ export default function PostRestoreScriptsTab({ repositories }: { repositories: 
             {type === 'mandatory' ? t('scriptsAdmin.mandatory') : t('scriptsAdmin.optional')}
           </Typography>
           <Chip size="small" variant="outlined" label={t('scriptsAdmin.count', { count: scripts.length })} />
-          {configured && writable && (
+          {writable && (
             <Stack direction="row" spacing={1} sx={{ ml: 'auto' }}>
               <Button size="small" startIcon={<UploadFile />} onClick={() => handleUploadClick(type)}>
                 {t('scriptsAdmin.upload')}
@@ -209,9 +206,7 @@ export default function PostRestoreScriptsTab({ repositories }: { repositories: 
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           {type === 'mandatory' ? t('scriptsAdmin.mandatoryDesc') : t('scriptsAdmin.optionalDesc')}
         </Typography>
-        {!configured ? (
-          <Alert severity="info">{t('scriptsAdmin.notConfigured')}</Alert>
-        ) : scripts.length === 0 ? (
+        {scripts.length === 0 ? (
           <Typography variant="body2" color="text.disabled" sx={{ py: 1 }}>{t('scriptsAdmin.empty')}</Typography>
         ) : (
           <List dense disablePadding>
@@ -415,8 +410,8 @@ export default function PostRestoreScriptsTab({ repositories }: { repositories: 
               value={moveTo.type}
               onChange={(e) => setMoveTo(m => ({ ...m, type: e.target.value as ScriptType }))}
             >
-              <MenuItem value="mandatory" disabled={!moveTypeAvailable('mandatory')}>{t('scriptsAdmin.mandatory')}</MenuItem>
-              <MenuItem value="optional" disabled={!moveTypeAvailable('optional')}>{t('scriptsAdmin.optional')}</MenuItem>
+              <MenuItem value="mandatory">{t('scriptsAdmin.mandatory')}</MenuItem>
+              <MenuItem value="optional">{t('scriptsAdmin.optional')}</MenuItem>
             </Select>
           </FormControl>
           {moveSource && moveTo.type !== moveSource.type && (

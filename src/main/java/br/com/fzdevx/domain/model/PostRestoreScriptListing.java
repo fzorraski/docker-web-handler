@@ -13,8 +13,6 @@ import java.util.List;
  */
 public record PostRestoreScriptListing(List<PostRestoreScriptInfo> mandatory,
                                        List<PostRestoreScriptInfo> optional,
-                                       boolean mandatoryConfigured,
-                                       boolean optionalConfigured,
                                        List<String> sharedWith,
                                        boolean writable,
                                        String usesScriptsOf,

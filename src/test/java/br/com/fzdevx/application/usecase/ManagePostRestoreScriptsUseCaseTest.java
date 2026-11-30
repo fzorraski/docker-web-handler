@@ -47,6 +47,7 @@ class ManagePostRestoreScriptsUseCaseTest {
         when(store.followersOf(any())).thenReturn(List.of());
         // unrestricted caller: every repository passes the entitlement filter
         when(tenantEntitlements.filterDatabases(any())).thenAnswer(call -> call.getArgument(0));
+        when(tenantEntitlements.sameDatabaseAudience(any(), any())).thenReturn(true);
     }
 
     private static PostRestoreScriptContent content(String filename, boolean mandatory) {
@@ -96,7 +97,7 @@ class ManagePostRestoreScriptsUseCaseTest {
         when(store.sharedWith("myapp")).thenReturn(List.of("theirs", "ours"));
         doReturn(List.of("ours")).when(tenantEntitlements).filterDatabases(List.of("theirs", "ours"));
         when(store.list("myapp")).thenReturn(new PostRestoreScriptListing(
-                List.of(), List.of(), true, true, List.of("theirs", "ours"), true, null, List.of()));
+                List.of(), List.of(), List.of("theirs", "ours"), true, null, List.of()));
 
         PostRestoreScriptListing listing = useCase.list("myapp");
         // the other tenant's repository is not named
@@ -118,7 +119,7 @@ class ManagePostRestoreScriptsUseCaseTest {
     void sharedOnlyWithOwnRepositories_staysWritable() {
         when(store.sharedWith("myapp")).thenReturn(List.of("ours"));
         when(store.list("myapp")).thenReturn(new PostRestoreScriptListing(
-                List.of(), List.of(), true, true, List.of("ours"), true, null, List.of()));
+                List.of(), List.of(), List.of("ours"), true, null, List.of()));
         when(store.create("myapp", true, "a.sql", "SELECT 1;")).thenReturn(content("a.sql", true));
 
         assertTrue(useCase.list("myapp").writable());
@@ -126,7 +127,7 @@ class ManagePostRestoreScriptsUseCaseTest {
     }
 
     private static PostRestoreScriptListing listing(List<String> sharedWith, String source) {
-        return new PostRestoreScriptListing(List.of(), List.of(), true, true, sharedWith, true, source, List.of());
+        return new PostRestoreScriptListing(List.of(), List.of(), sharedWith, true, source, List.of());
     }
 
     @Test
@@ -187,14 +188,9 @@ class ManagePostRestoreScriptsUseCaseTest {
     }
 
     @Test
-    void link_neverBuildsAChain_andNeedsAccessToBothRepositories() {
-        when(store.repositories()).thenReturn(List.of("myapp", "base", "follower"));
-        when(store.sourceOf("follower")).thenReturn(Optional.of("base"));
-        when(store.followersOf("base")).thenReturn(List.of("follower"));
+    void link_needsAccessToBothRepositories() {
+        when(store.repositories()).thenReturn(List.of("myapp", "base"));
 
-        assertThrows(InvalidInputException.class, () -> useCase.link("myapp", "myapp"));
-        assertThrows(InvalidInputException.class, () -> useCase.link("myapp", "follower"));
-        assertThrows(InvalidInputException.class, () -> useCase.link("base", "myapp"));
         assertThrows(InvalidInputException.class, () -> useCase.link("myapp", null));
         assertThrows(EntityNotFoundException.class, () -> useCase.link("myapp", "unknown"));
         assertThrows(InvalidInputException.class, () -> useCase.unlink("myapp"));
@@ -206,6 +202,33 @@ class ManagePostRestoreScriptsUseCaseTest {
         verify(store, never()).link(any(), any());
         verify(store, never()).unlink(any());
         verifyNoInteractions(auditLogger);
+    }
+
+    @Test
+    void link_refusedByTheStore_isNotAudited() {
+        // the one-level rule is enforced by the store, atomically with the write
+        when(store.repositories()).thenReturn(List.of("myapp", "base"));
+        doThrow(new InvalidInputException("chain")).when(store).link("myapp", "base");
+
+        assertThrows(InvalidInputException.class, () -> useCase.link("myapp", "base"));
+        verifyNoInteractions(auditLogger);
+    }
+
+    @Test
+    void repositoriesUsedByDifferentTenants_areLinkedOnlyByAGlobalAdministrator() {
+        // otherwise the source's admins would decide what runs on restores of a tenant they cannot see
+        when(store.repositories()).thenReturn(List.of("myapp", "base"));
+        when(store.list(any())).thenReturn(listing(List.of(), null));
+        when(tenantEntitlements.sameDatabaseAudience("myapp", "base")).thenReturn(false);
+
+        assertThrows(AccessDeniedException.class, () -> useCase.link("myapp", "base"));
+        assertTrue(useCase.list("myapp").linkCandidates().isEmpty());
+        verify(store, never()).link(any(), any());
+
+        when(tenantEntitlements.bypass()).thenReturn(true);
+        assertEquals(List.of("base"), useCase.list("myapp").linkCandidates());
+        assertDoesNotThrow(() -> useCase.link("myapp", "base"));
+        verify(store).link("myapp", "base");
     }
 
     @Test

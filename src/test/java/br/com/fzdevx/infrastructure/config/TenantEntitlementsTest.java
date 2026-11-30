@@ -61,6 +61,19 @@ class TenantEntitlementsTest {
         assertFalse(rbacUser(Set.of(Permission.CONTAINERS_VIEW), "t1").bypass());
     }
 
+    // ---- same audience ----
+
+    @Test
+    void sameDatabaseAudience_whenEveryTenantHasBothOrNeither() {
+        tenantsExist(tenant("t1", null, List.of("app", "app-qa")), tenant("t2", null, List.of("other")),
+                tenant("t3", null, null));
+        TenantEntitlements entitlements = rbacUser(Set.of(), "t1");
+
+        assertTrue(entitlements.sameDatabaseAudience("app", "app-qa"));
+        // t2 may use "other" but not "app": someone with access to one lacks the other
+        assertFalse(entitlements.sameDatabaseAudience("app", "other"));
+    }
+
     // ---- effective set semantics ----
 
     @Test

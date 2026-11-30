@@ -1404,7 +1404,6 @@ const ptBR: typeof en = {
     readOnly: 'Estes scripts são compartilhados com repositórios fora dos seus tenants. Somente um administrador com acesso a todos eles pode alterá-los.',
     tooLarge: 'O script excede o tamanho máximo de 1 MB.',
     empty: 'Nenhum script.',
-    notConfigured: 'Nenhum diretório está configurado para este tipo neste repositório.',
     noRepositories: 'Nenhum repositório tem um diretório de scripts pós-restauração configurado.',
     sharedWith: 'Estes scripts também são usados por: {{repositories}}. Alterações aqui afetam esses repositórios também.',
     shadowed: 'Sobreposto',

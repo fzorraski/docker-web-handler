@@ -72,6 +72,20 @@ public class TenantEntitlements {
         }
     }
 
+    /**
+     * Whether exactly the same tenants may use both repositories' databases, so
+     * that anyone with access to one has access to the other.
+     */
+    public boolean sameDatabaseAudience(String first, String second) {
+        for (Tenant tenant : authorizationService.allTenants()) {
+            List<String> enabled = tenant.getEnabledDatabases();
+            if (enabled != null && enabled.contains(first) != enabled.contains(second)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private List<String> filter(List<String> repositories, Function<Tenant, List<String>> extractor) {
         Set<String> effective = effectiveSet(extractor);
         if (effective == null) {

@@ -61,7 +61,7 @@ describe('postRestoreScriptService', () => {
     mockFetch.mockReturnValue(response({ enabled: true, repositories: ['org/app'] }))
     expect(await getScriptRepositories()).toEqual({ enabled: true, repositories: ['org/app'] })
 
-    const listing = { mandatory: [], optional: [], mandatoryConfigured: true, optionalConfigured: true, sharedWith: [] }
+    const listing = { mandatory: [], optional: [], sharedWith: [] }
     mockFetch.mockReturnValue(response(listing))
     expect(await listScripts('org/app')).toEqual(listing)
     expect(mockFetch).toHaveBeenLastCalledWith('/api/database/post-restore-scripts?repository=org%2Fapp')

@@ -7,6 +7,12 @@ public class PostRestoreScriptInfo {
     private long fileSize;
     /** Mandatory scripts always run and a failure always stops the restore. */
     private boolean mandatory;
+    /**
+     * The directory discovery found the script in. Not part of the JSON (transient):
+     * it pins a restore to the files it listed, even if the repository is linked
+     * to another one while the restore runs.
+     */
+    private transient String directory;
 
     public PostRestoreScriptInfo() {}
 
@@ -32,4 +38,7 @@ public class PostRestoreScriptInfo {
 
     public boolean isMandatory() { return mandatory; }
     public void setMandatory(boolean mandatory) { this.mandatory = mandatory; }
+
+    public String getDirectory() { return directory; }
+    public void setDirectory(String directory) { this.directory = directory; }
 }

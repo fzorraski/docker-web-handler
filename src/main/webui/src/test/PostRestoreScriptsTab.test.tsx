@@ -39,8 +39,6 @@ const listing = {
     { filename: '01-clean.sql', sortOrder: 1, fileSize: 80, mandatory: false },
     { filename: 'create-user.sql', sortOrder: 2147483647, fileSize: 1023, mandatory: false },
   ],
-  mandatoryConfigured: true,
-  optionalConfigured: true,
   sharedWith: ['app-qa'],
   writable: true,
   usesScriptsOf: null as string | null,
@@ -77,15 +75,6 @@ describe('PostRestoreScriptsTab', () => {
     expect(within(screen.getByTestId('script-optional-01-clean.sql')).getByText('scriptsAdmin.shadowed')).toBeInTheDocument()
     expect(within(screen.getByTestId('script-optional-create-user.sql')).queryByText('scriptsAdmin.shadowed')).toBeNull()
     expect(within(screen.getByTestId('script-mandatory-01-clean.sql')).queryByText('scriptsAdmin.shadowed')).toBeNull()
-  })
-
-  it('hides the add buttons for a set with no directory configured', async () => {
-    mocks.list.mockResolvedValue({ ...listing, optional: [], optionalConfigured: false })
-    await renderTab()
-
-    expect(screen.getByTestId('new-script-mandatory')).toBeInTheDocument()
-    expect(screen.queryByTestId('new-script-optional')).toBeNull()
-    expect(within(screen.getByTestId('scripts-optional')).getByText('scriptsAdmin.notConfigured')).toBeInTheDocument()
   })
 
   it('is read-only when the directories are shared outside the caller\'s tenants', async () => {

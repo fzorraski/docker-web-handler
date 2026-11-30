@@ -16,8 +16,6 @@ export interface ScriptRepositories {
 export interface ScriptListing {
   mandatory: PostRestoreScriptInfo[]
   optional: PostRestoreScriptInfo[]
-  mandatoryConfigured: boolean
-  optionalConfigured: boolean
   /** other repositories reading the same directories: a change here changes them too */
   sharedWith: string[]
   /** false when the directories are shared with a repository outside the caller's tenants, or when linked */

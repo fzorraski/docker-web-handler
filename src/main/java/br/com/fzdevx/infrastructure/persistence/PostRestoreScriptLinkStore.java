@@ -1,5 +1,6 @@
 package br.com.fzdevx.infrastructure.persistence;
 
+import br.com.fzdevx.domain.exception.InvalidInputException;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.json.Json;
@@ -11,11 +12,14 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -28,8 +32,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * Kept as {@code .links.json} inside the scripts directory, next to the files
  * it governs, so a backup or copy of that directory carries both.
  *
- * <p>Read on every restore, so the links are held in memory after the first
- * load. A file that cannot be read is an error, never "no links": treating it
+ * <p>Read on every restore, so the links are held in memory. A file that cannot be read is an error, never "no links": treating it
  * as empty would silently run a linked repository's restores without its
  * mandatory scripts.</p>
  */
@@ -52,8 +55,11 @@ public class PostRestoreScriptLinkStore {
 
     private final ReentrantLock lock = new ReentrantLock();
 
-    /** Immutable snapshot (repository -> source); replaced as a whole on every change. */
-    private volatile Map<String, String> links;
+    /** The links as last read from, or written to, the file with that modification time. */
+    private record Snapshot(Map<String, String> links, long modified) {
+    }
+
+    private volatile Snapshot snapshot;
 
     /** The repository whose scripts this one uses, if it is linked. */
     public Optional<String> sourceOf(String repository) {
@@ -62,14 +68,36 @@ public class PostRestoreScriptLinkStore {
 
     /** The repositories that use this one's scripts. */
     public List<String> followersOf(String repository) {
-        return links().entrySet().stream()
+        return followersOf(links(), repository);
+    }
+
+    private static List<String> followersOf(Map<String, String> links, String repository) {
+        return links.entrySet().stream()
                 .filter(link -> link.getValue().equals(repository))
                 .map(Map.Entry::getKey)
                 .toList();
     }
 
+    /**
+     * Links are one level deep, so there is never a chain or a cycle to follow.
+     * The rules are checked here, under the same lock as the write: checked by
+     * the caller, two simultaneous requests (a to b, b to a) would both pass.
+     */
     public void link(String repository, String source) {
-        change(updated -> updated.put(repository, source));
+        change(updated -> {
+            if (repository.equals(source)) {
+                throw new InvalidInputException("A repository cannot use its own scripts through a link.");
+            }
+            if (updated.containsKey(source)) {
+                throw new InvalidInputException("Repository '" + source
+                        + "' uses the scripts of another repository; link to that one instead.");
+            }
+            if (!followersOf(updated, repository).isEmpty()) {
+                throw new InvalidInputException("Other repositories use the scripts of '" + repository
+                        + "'; it must keep its own.");
+            }
+            updated.put(repository, source);
+        });
     }
 
     public void unlink(String repository) {
@@ -82,25 +110,41 @@ public class PostRestoreScriptLinkStore {
             Map<String, String> updated = new TreeMap<>(links());
             edit.accept(updated);
             write(updated);
-            links = Map.copyOf(updated);
+            snapshot = new Snapshot(Map.copyOf(updated), modified());
         } finally {
             lock.unlock();
         }
     }
 
+    /**
+     * Held in memory, and read again whenever the file's modification time
+     * changes, so a file restored from backup or fixed by hand takes effect
+     * without a restart and is not overwritten by a stale copy.
+     */
     private Map<String, String> links() {
-        Map<String, String> current = links;
-        if (current != null) {
-            return current;
+        long modified = modified();
+        Snapshot current = snapshot;
+        if (current != null && current.modified() == modified) {
+            return current.links();
         }
         lock.lock();
         try {
-            if (links == null) {
-                links = read();
+            modified = modified();
+            if (snapshot == null || snapshot.modified() != modified) {
+                snapshot = new Snapshot(read(), modified);
             }
-            return links;
+            return snapshot.links();
         } finally {
             lock.unlock();
+        }
+    }
+
+    /** The file's modification time, or -1 when there is no file. */
+    private long modified() {
+        try {
+            return Files.getLastModifiedTime(file()).toMillis();
+        } catch (IOException e) {
+            return -1;
         }
     }
 
@@ -135,7 +179,15 @@ public class PostRestoreScriptLinkStore {
         Path temp = file.resolveSibling(".tmp-" + UUID.randomUUID());
         try {
             Files.createDirectories(file.getParent());
-            Files.writeString(temp, json.build().toString(), StandardCharsets.UTF_8);
+            // forced to disk before the rename: a file left empty by a crash would refuse every restore
+            try (FileChannel channel = FileChannel.open(temp,
+                    StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+                ByteBuffer buffer = ByteBuffer.wrap(json.build().toString().getBytes(StandardCharsets.UTF_8));
+                while (buffer.hasRemaining()) {
+                    channel.write(buffer);
+                }
+                channel.force(true);
+            }
             try {
                 Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException e) {

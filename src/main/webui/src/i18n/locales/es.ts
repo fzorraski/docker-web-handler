@@ -1404,7 +1404,6 @@ const es: typeof en = {
     readOnly: 'Estos scripts se comparten con repositorios fuera de tus tenants. Solo un administrador con acceso a todos ellos puede modificarlos.',
     tooLarge: 'El script supera el tamaño máximo de 1 MB.',
     empty: 'Ningún script.',
-    notConfigured: 'No hay ningún directorio configurado para este tipo en este repositorio.',
     noRepositories: 'Ningún repositorio tiene un directorio de scripts post-restauración configurado.',
     sharedWith: 'Estos scripts también los usan: {{repositories}}. Los cambios aquí afectan también a esos repositorios.',
     shadowed: 'Oculto',

@@ -67,6 +67,16 @@ public class PostRestoreScriptService {
     @Inject
     PostRestoreScriptLinkStore links;
 
+    public PostRestoreScriptService() {
+    }
+
+    /** For use outside the container; only the directory and discovery methods work. */
+    public PostRestoreScriptService(Config config, PostRestoreScriptLinkStore links, String scriptsDir) {
+        this.config = config;
+        this.links = links;
+        this.scriptsDir = scriptsDir;
+    }
+
     /**
      * Refuses to start on an unknown {@code on-failure} value. Anything but the two
      * known words used to fall through every "stop" check and let a failed script
@@ -116,19 +126,30 @@ public class PostRestoreScriptService {
     }
 
     public List<PostRestoreScriptInfo> discoverMandatoryScripts(String repository) {
-        return discoverScripts(getMandatoryDir(repository), true);
+        return discoverScripts(directory(repository, true), true);
     }
 
     public List<PostRestoreScriptInfo> discoverOptionalScripts(String repository) {
-        return discoverScripts(getOptionalDir(repository), false);
+        return discoverScripts(directory(repository, false), false);
     }
 
     public List<PostRestoreScriptInfo> resolveScriptsToExecute(String repository,
                                                                 List<String> selectedOptionalFilenames) {
-        List<PostRestoreScriptInfo> result = new ArrayList<>(discoverMandatoryScripts(repository));
+        // the link is read once: both lists come from the same repository's directories
+        Optional<String> source = links.sourceOf(repository);
+        String owner = source.orElse(repository);
+        Path mandatoryDir = ownDirectory(owner, true);
+        Path optionalDir = ownDirectory(owner, false);
+        if (source.isPresent() && !Files.isDirectory(mandatoryDir) && !Files.isDirectory(optionalDir)) {
+            // a link to a repository that is gone must not turn into "no scripts":
+            // the restored data would keep its production configuration
+            throw new IllegalStateException("Repository '" + repository + "' uses the post-restore scripts of '"
+                    + owner + "', which has no script directory. Fix the link in Database > Scripts.");
+        }
+        List<PostRestoreScriptInfo> result = new ArrayList<>(discoverScripts(mandatoryDir, true));
 
         if (selectedOptionalFilenames != null && !selectedOptionalFilenames.isEmpty()) {
-            List<PostRestoreScriptInfo> allOptional = discoverOptionalScripts(repository);
+            List<PostRestoreScriptInfo> allOptional = discoverScripts(optionalDir, false);
             for (String filename : selectedOptionalFilenames) {
                 Optional<String> validationError = InputValidator.validateScriptFilename(filename);
                 if (validationError.isPresent()) {
@@ -164,11 +185,13 @@ public class PostRestoreScriptService {
                 "Executing " + scripts.size() + " post-restore script(s)..."));
 
         boolean useDocker = !"none".equalsIgnoreCase(pgImage);
+        // resolved once: copying and running must use the directories the scripts were listed from
+        ScriptDirs dirs = dirsFor(scripts, repository);
 
         if (useDocker) {
-            return executeViaDocker(scripts, pgInfo, targetDb, pgImage, repository, eventSink, cancelled);
+            return executeViaDocker(scripts, pgInfo, targetDb, pgImage, dirs, eventSink, cancelled);
         } else {
-            return executeLocally(scripts, pgInfo, targetDb, repository, eventSink, cancelled);
+            return executeLocally(scripts, pgInfo, targetDb, dirs, eventSink, cancelled);
         }
     }
 
@@ -176,12 +199,12 @@ public class PostRestoreScriptService {
                                       DatabasePort.PgConnectionInfo pgInfo,
                                       String targetDb,
                                       String pgImage,
-                                      String repository,
+                                      ScriptDirs dirs,
                                       Consumer<ContainerEvent> eventSink,
                                       AtomicBoolean cancelled) {
         // Collect script directories to copy into the ephemeral container
-        Path mandatoryDir = resolveDirPath(getMandatoryDir(repository));
-        Path optionalDir = resolveDirPath(getOptionalDir(repository));
+        Path mandatoryDir = dirs.mandatory();
+        Path optionalDir = dirs.optional();
 
         String containerId = null;
         try {
@@ -225,7 +248,7 @@ public class PostRestoreScriptService {
                     return false;
                 }
 
-                String scriptPath = resolveContainerScriptPath(script, repository);
+                String scriptPath = resolveContainerScriptPath(script, dirs);
                 eventSink.accept(ContainerEvent.info("Running Scripts",
                         "Running: " + script.getFilename() + "..."));
 
@@ -295,7 +318,7 @@ public class PostRestoreScriptService {
     private boolean executeLocally(List<PostRestoreScriptInfo> scripts,
                                     DatabasePort.PgConnectionInfo pgInfo,
                                     String targetDb,
-                                    String repository,
+                                    ScriptDirs dirs,
                                     Consumer<ContainerEvent> eventSink,
                                     AtomicBoolean cancelled) {
         for (PostRestoreScriptInfo script : scripts) {
@@ -304,7 +327,7 @@ public class PostRestoreScriptService {
                 return false;
             }
 
-            Path scriptPath = resolveLocalScriptPath(script, repository);
+            Path scriptPath = resolveLocalScriptPath(script, dirs);
             if (scriptPath == null || !Files.exists(scriptPath)) {
                 eventSink.accept(ContainerEvent.error("Running Scripts",
                         "Script file not found: " + script.getFilename()));
@@ -393,11 +416,8 @@ public class PostRestoreScriptService {
         return false;
     }
 
-    private List<PostRestoreScriptInfo> discoverScripts(Optional<String> dirOpt, boolean mandatory) {
-        if (dirOpt.isEmpty()) return List.of();
-
-        Path dir = Path.of(dirOpt.get());
-        if (!Files.isDirectory(dir)) return List.of();
+    private List<PostRestoreScriptInfo> discoverScripts(Path dir, boolean mandatory) {
+        if (!Files.isDirectory(dir)) return new ArrayList<>();
 
         List<PostRestoreScriptInfo> scripts = new ArrayList<>();
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*.sql")) {
@@ -406,10 +426,12 @@ public class PostRestoreScriptService {
                 String filename = file.getFileName().toString();
                 int sortOrder = extractSortOrder(filename);
                 long fileSize = Files.size(file);
-                scripts.add(new PostRestoreScriptInfo(filename, sortOrder, fileSize, mandatory));
+                PostRestoreScriptInfo info = new PostRestoreScriptInfo(filename, sortOrder, fileSize, mandatory);
+                info.setDirectory(dir.toString());
+                scripts.add(info);
             }
         } catch (Exception e) {
-            Log.warnf("Failed to list scripts in %s: %s", dirOpt.get(), e.getMessage());
+            Log.warnf("Failed to list scripts in %s: %s", dir, e.getMessage());
         }
 
         scripts.sort(Comparator.comparingInt(PostRestoreScriptInfo::getSortOrder)
@@ -432,11 +454,27 @@ public class PostRestoreScriptService {
     }
 
     /**
-     * The directory holding the repository's mandatory or optional scripts,
-     * whether or not it exists on disk yet.
+     * The directory a restore of the repository reads its mandatory or optional
+     * scripts from, whether or not it exists on disk yet. A repository linked
+     * to another one reads that repository's directory.
      */
-    public Optional<Path> configuredDirectory(String repository, boolean mandatory) {
-        return (mandatory ? getMandatoryDir(repository) : getOptionalDir(repository)).map(Path::of);
+    public Path directory(String repository, boolean mandatory) {
+        return ownDirectory(links.sourceOf(repository).orElse(repository), mandatory);
+    }
+
+    /**
+     * The repository's own directory, ignoring any link. Writes always go here,
+     * so a script saved for one repository can never land in another one's
+     * directory, whatever happens to the links meanwhile. The explicit
+     * {@code repository.post-restore-*-dir.<repo>} wins; without it the directory
+     * follows the convention {@code <post-restore-scripts.dir>/<repo>/<type>}.
+     */
+    public Path ownDirectory(String repository, boolean mandatory) {
+        String type = mandatory ? "mandatory" : "optional";
+        return config.getOptionalValue("repository.post-restore-" + type + "-dir." + repository, String.class)
+                .filter(v -> !v.isBlank())
+                .map(Path::of)
+                .orElseGet(() -> Path.of(scriptsDir, repository, type));
     }
 
     /** Whether databases can be restored for the repository at all (it has a PostgreSQL server). */
@@ -446,56 +484,39 @@ public class PostRestoreScriptService {
                 .isPresent();
     }
 
-    private Optional<String> getMandatoryDir(String repository) {
-        return Optional.of(directoryOf(repository, "mandatory"));
-    }
-
-    private Optional<String> getOptionalDir(String repository) {
-        return Optional.of(directoryOf(repository, "optional"));
+    /** The two directories one run reads from, resolved once so every step agrees. */
+    private record ScriptDirs(Path mandatory, Path optional) {
     }
 
     /**
-     * A repository linked to another one uses that repository's directories.
-     * Otherwise the explicit {@code repository.post-restore-*-dir.<repo>} wins,
-     * and without it the directory follows the convention
-     * {@code <post-restore-scripts.dir>/<repo>/<mandatory|optional>}.
+     * The directories the given scripts were discovered in. Falls back to the
+     * repository's current directory for a type none of the scripts carries.
      */
-    private String directoryOf(String repository, String type) {
-        String owner = links.sourceOf(repository).orElse(repository);
-        return config.getOptionalValue("repository.post-restore-" + type + "-dir." + owner, String.class)
-                .filter(v -> !v.isBlank())
-                .orElseGet(() -> Path.of(scriptsDir, owner, type).toString());
+    private ScriptDirs dirsFor(List<PostRestoreScriptInfo> scripts, String repository) {
+        return new ScriptDirs(discoveredIn(scripts, true).orElseGet(() -> directory(repository, true)),
+                discoveredIn(scripts, false).orElseGet(() -> directory(repository, false)));
     }
 
-    private Path resolveDirPath(Optional<String> dirOpt) {
-        if (dirOpt.isEmpty()) return null;
-        Path p = Path.of(dirOpt.get());
-        return Files.isDirectory(p) ? p : null;
+    private Optional<Path> discoveredIn(List<PostRestoreScriptInfo> scripts, boolean mandatory) {
+        return scripts.stream()
+                .filter(script -> script.isMandatory() == mandatory && script.getDirectory() != null)
+                .findFirst()
+                .map(script -> Path.of(script.getDirectory()));
     }
 
-    private String resolveContainerScriptPath(PostRestoreScriptInfo script, String repository) {
-        // Check if the script belongs to mandatory or optional dir
-        Optional<String> mandatoryDir = getMandatoryDir(repository);
-        if (mandatoryDir.isPresent()) {
-            Path localPath = Path.of(mandatoryDir.get(), script.getFilename());
-            if (Files.exists(localPath)) {
-                return "/scripts/mandatory/" + script.getFilename();
-            }
+    private String resolveContainerScriptPath(PostRestoreScriptInfo script, ScriptDirs dirs) {
+        // a name present in both directories always runs the mandatory file
+        if (Files.exists(dirs.mandatory().resolve(script.getFilename()))) {
+            return "/scripts/mandatory/" + script.getFilename();
         }
         return "/scripts/optional/" + script.getFilename();
     }
 
-    private Path resolveLocalScriptPath(PostRestoreScriptInfo script, String repository) {
-        Optional<String> mandatoryDir = getMandatoryDir(repository);
-        if (mandatoryDir.isPresent()) {
-            Path p = Path.of(mandatoryDir.get(), script.getFilename());
-            if (Files.exists(p)) return p;
-        }
-        Optional<String> optionalDir = getOptionalDir(repository);
-        if (optionalDir.isPresent()) {
-            Path p = Path.of(optionalDir.get(), script.getFilename());
-            if (Files.exists(p)) return p;
-        }
+    private Path resolveLocalScriptPath(PostRestoreScriptInfo script, ScriptDirs dirs) {
+        Path p = dirs.mandatory().resolve(script.getFilename());
+        if (Files.exists(p)) return p;
+        p = dirs.optional().resolve(script.getFilename());
+        if (Files.exists(p)) return p;
         return null;
     }
 }

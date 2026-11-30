@@ -82,9 +82,8 @@ class PostRestoreScriptServiceTest {
         Path conventional = Files.createDirectories(root.resolve("scripts/org/other/mandatory"));
         script(conventional, "01-conv.sql");
 
-        assertEquals(Optional.of(conventional), service.configuredDirectory("org/other", true));
-        assertEquals(Optional.of(root.resolve("scripts/org/other/optional")),
-                service.configuredDirectory("org/other", false));
+        assertEquals(conventional, service.directory("org/other", true));
+        assertEquals(root.resolve("scripts/org/other/optional"), service.directory("org/other", false));
         assertEquals(List.of("01-conv.sql"), service.discoverMandatoryScripts("org/other").stream()
                 .map(PostRestoreScriptInfo::getFilename).toList());
     }
@@ -98,7 +97,9 @@ class PostRestoreScriptServiceTest {
 
         links.link("myapp-qa", "myapp");
 
-        assertEquals(Optional.of(mandatoryDir), service.configuredDirectory("myapp-qa", true));
+        assertEquals(mandatoryDir, service.directory("myapp-qa", true));
+        // writes are never redirected by a link
+        assertEquals(own, service.ownDirectory("myapp-qa", true));
         List<String> executed = service.resolveScriptsToExecute("myapp-qa", List.of("seed.sql")).stream()
                 .map(PostRestoreScriptInfo::getFilename).toList();
         assertEquals(List.of("01-clean.sql", "seed.sql"), executed);
@@ -106,6 +107,31 @@ class PostRestoreScriptServiceTest {
         links.unlink("myapp-qa");
         assertEquals(List.of("99-own.sql"), service.discoverMandatoryScripts("myapp-qa").stream()
                 .map(PostRestoreScriptInfo::getFilename).toList());
+    }
+
+    @Test
+    void linkChangedWhileARestoreRuns_doesNotSwitchTheScriptsItRuns() throws Exception {
+        script(mandatoryDir, "01-clean.sql");
+        Files.createDirectories(root.resolve("scripts/elsewhere/mandatory"));
+
+        List<PostRestoreScriptInfo> scripts = service.resolveScriptsToExecute("myapp", List.of());
+        // an admin links the repository to another one before the scripts execute
+        links.link("myapp", "elsewhere");
+
+        // psql is not available here: reaching it (instead of "not found") proves the file was located
+        service.executeScripts(scripts, PG, "db", "none", "myapp", events::add, new AtomicBoolean());
+        assertTrue(errorMessages().stream().noneMatch(m -> m.contains("Script file not found")), errorMessages().toString());
+    }
+
+    @Test
+    void linkToARepositoryWithoutScriptFolders_failsTheRestoreInsteadOfRunningNothing() {
+        links.link("orphan", "removed-repo");
+
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> service.resolveScriptsToExecute("orphan", List.of()));
+        assertTrue(error.getMessage().contains("removed-repo"));
+        // an unlinked repository without scripts is still just "no scripts"
+        assertTrue(service.resolveScriptsToExecute("fresh", List.of()).isEmpty());
     }
 
     // ----- discovery -------------------------------------------------------
