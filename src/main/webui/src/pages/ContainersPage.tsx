@@ -46,6 +46,10 @@ import { useContainerDialogs } from '../hooks/useContainerDialogs'
 import { useTerminalAuth } from '../hooks/useTerminalAuth'
 import { useActionMenu } from '../hooks/useActionMenu'
 import { useTablePagination } from '../hooks/useTablePagination'
+import { useFavoriteContainers } from '../hooks/useFavoriteContainers'
+import { favoritesFirst } from '../utils/containerFavorites'
+import { loadViewState, saveViewState, type StatusFilter } from '../utils/containerViewState'
+import { copyToClipboard } from '../utils/clipboard'
 import {
   Box,
   Typography,
@@ -60,6 +64,7 @@ import {
   TableRow,
   TableSortLabel,
   Paper,
+  ButtonBase,
   Chip,
   CircularProgress,
   Dialog,
@@ -82,7 +87,7 @@ import {
   TablePagination,
   LinearProgress,
 } from '@mui/material'
-import { Search, AddCircleOutline, Stop, PlayArrow, Delete, ViewColumn, Warning, MoreTime, CameraAlt, Terminal, Dns, CheckCircle, StopCircle, Schedule, SwapHoriz, AccessTime, Monitor, MoreVert, CleaningServices, FiberManualRecord, Code, Memory, Timer, SystemUpdateAlt, Lock, DeleteForever } from '@mui/icons-material'
+import { Search, AddCircleOutline, Stop, PlayArrow, Delete, ViewColumn, Warning, MoreTime, CameraAlt, Terminal, Dns, CheckCircle, StopCircle, Schedule, SwapHoriz, AccessTime, Monitor, MoreVert, CleaningServices, FiberManualRecord, Code, Memory, Timer, SystemUpdateAlt, Lock, DeleteForever, Star, StarBorder, ContentCopy, Clear, FilterAltOff } from '@mui/icons-material'
 import { isSchedulingEnabled, listSchedules } from '../services/scheduleService'
 import { subscribeContainerUpdates } from '../services/sseService'
 import type { ContainerSchedule } from '../types'
@@ -94,6 +99,19 @@ interface ColumnDef {
 }
 
 const STORAGE_KEY = 'containerColumnsVisibility'
+
+/** Hover behaviour of the per-row star and copy buttons, declared once for the whole table body. */
+const ROW_CONTROLS_SX = {
+  // an empty star stays faint until the row is hovered or the button focused
+  '& .favorite-toggle': { opacity: 0.3, transition: 'opacity 120ms' },
+  '& .favorite-toggle.is-favorite, & tr:hover .favorite-toggle, & .favorite-toggle:focus-visible': { opacity: 1 },
+  // copy buttons appear with the pointer; where there is no hover they stay faintly visible
+  '& .row-copy': { opacity: 0, transition: 'opacity 120ms', '@media (hover: none)': { opacity: 0.5 } },
+  '& tr:hover .row-copy, & .row-copy:focus-visible': { opacity: 1 },
+}
+
+const OVERVIEW_COUNT_SX = { fontWeight: 700, lineHeight: 1.2, fontFamily: "'JetBrains Mono', monospace" }
+const OVERVIEW_LABEL_SX = { color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.06em', fontSize: '0.65rem', fontWeight: 600 }
 
 /**
  * The secondary chips under a countdown (database deletion warnings). Smaller
@@ -130,6 +148,17 @@ const DENSE_CHIP_SX = {
 import { DAY_MARKS } from '../utils/constants'
 import { fileAttachmentProps } from '../utils/terminalAttachments'
 
+/** A copy icon that only shows while its row is hovered (see the row's `.row-copy` rules). */
+function CopyButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <Tooltip title={label}>
+      <IconButton className="row-copy" size="small" aria-label={label} onClick={onClick} sx={{ p: 0.25 }}>
+        <ContentCopy sx={{ fontSize: 14 }} />
+      </IconButton>
+    </Tooltip>
+  )
+}
+
 function loadVisibility(columns: ColumnDef[]): Record<string, boolean> {
   const defaults = Object.fromEntries(columns.map((c) => [c.key, c.defaultVisible]))
   try {
@@ -145,7 +174,8 @@ function loadVisibility(columns: ColumnDef[]): Record<string, boolean> {
 
 export default function ContainersPage() {
   const { notify, confirm } = useNotification()
-  const { rbacEnabled, hasPermission } = useAuth()
+  const { rbacEnabled, hasPermission, currentUser } = useAuth()
+  const { isFavorite, toggleFavorite } = useFavoriteContainers(currentUser?.username)
   const tenants = useTenants()
   const canOperate = hasPermission(P.CONTAINERS_OPERATE)
   const canRun = hasPermission(P.CONTAINERS_RUN)
@@ -163,12 +193,16 @@ export default function ContainersPage() {
   const [containers, setContainers] = useState<DockerContainer[]>([])
   const [filter, setFilter] = useState('')
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const [retrying, setRetrying] = useState(false)
   const [hasRepos, setHasRepos] = useState(false)
   const [dbListingEnabled, setDbListingEnabled] = useState(false)
   const [modalOpen, setModalOpen] = useState(false)
   const [columnMenuAnchor, setColumnMenuAnchor] = useState<null | HTMLElement>(null)
-  const [sortKey, setSortKey] = useState<string>('')
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
+  const [savedView] = useState(loadViewState)
+  const [sortKey, setSortKey] = useState<string>(savedView.sortKey)
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>(savedView.sortDir)
+  const searchRef = useRef<HTMLInputElement>(null)
   const [activeRestores, setActiveRestores] = useState<ActiveRestore[]>([])
   const [dumpEnabled, setDumpEnabled] = useState(false)
   const [migratedDatabases, setMigratedDatabases] = useState<MigratedDatabase[]>([])
@@ -187,7 +221,8 @@ export default function ContainersPage() {
   const [schedulingPwRequired, setSchedulingPwRequired] = useState(true)
   const [schedulingFeatureEnabled, setSchedulingFeatureEnabled] = useState(false)
   const [containerSchedules, setContainerSchedules] = useState<Map<string, ContainerSchedule[]>>(new Map())
-  const [showStoppedOnly, setShowStoppedOnly] = useState(false)
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(savedView.statusFilter)
+  const [showFavoritesOnly, setShowFavoritesOnly] = useState(false)
   const [memoryGuardEnabled, setMemoryGuardEnabled] = useState(false)
   const [memoryStatus, setMemoryStatus] = useState<HostMemoryStatus | null>(null)
   const [dbDeletionEnabled, setDbDeletionEnabled] = useState(false)
@@ -198,19 +233,66 @@ export default function ContainersPage() {
   const [removingWithDb, setRemovingWithDb] = useState(false)
 
   // Extracted hooks
+  // Also runs whenever anybody changes a container, so it refreshes in place: no
+  // spinner after the first load, and the selection survives except for rows that
+  // are gone.
+  // Responses can come back out of order, so only the newest request is applied.
+  const loadSeq = useRef(0)
+  const refreshMemoryRef = useRef<() => void>(() => {})
   const loadContainers = useCallback(() => {
-    setLoading(true)
-    getContainers()
-      .then((data) => { setContainers(data); setSelected(new Set()) })
-      .catch(() => {})
+    const seq = ++loadSeq.current
+    return getContainers()
+      .then((data) => {
+        if (seq !== loadSeq.current) return
+        setLoadError(false)
+        // memory use moves even when the list itself comes back identical
+        refreshMemoryRef.current()
+        // an identical payload keeps the old array, so nothing downstream re-runs
+        setContainers((prev) => JSON.stringify(prev) === JSON.stringify(data) ? prev : data)
+        const present = new Set(data.map((c) => c.containerId))
+        setSelected((prev) => {
+          const kept = [...prev].filter((id) => present.has(id))
+          return kept.length === prev.size ? prev : new Set(kept)
+        })
+      })
+      // without this an unreachable backend would look like an empty host
+      .catch(() => { if (seq === loadSeq.current) setLoadError(true) })
       .finally(() => setLoading(false))
   }, [])
 
+  // One bulk action elsewhere sends an update per container; they collapse into one fetch.
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const pendingSince = useRef<number | null>(null)
+  const scheduleRefresh = useCallback(() => {
+    const now = Date.now()
+    pendingSince.current ??= now
+    // a steady stream of events must not postpone the refresh for ever: one second at most
+    const wait = Math.max(0, Math.min(250, pendingSince.current + 1000 - now))
+    clearTimeout(refreshTimer.current)
+    refreshTimer.current = setTimeout(() => {
+      pendingSince.current = null
+      loadContainers()
+    }, wait)
+  }, [loadContainers])
+  useEffect(() => () => clearTimeout(refreshTimer.current), [])
+
   const refreshMemoryStatus = useCallback(() => {
-    if (memoryGuardEnabled) getMemoryStatus().then(setMemoryStatus).catch(() => {})
+    if (!memoryGuardEnabled) return
+    getMemoryStatus()
+      .then((status) => setMemoryStatus((prev) => JSON.stringify(prev) === JSON.stringify(status) ? prev : status))
+      .catch(() => {})
   }, [memoryGuardEnabled])
+  useEffect(() => { refreshMemoryRef.current = refreshMemoryStatus }, [refreshMemoryStatus])
 
   const actions = useContainerActions({ notify, confirm, t, loadContainers })
+
+  // a finished bulk action has dealt with the checked rows, so it releases them
+  const bulkRunning = !!actions.bulkProgress
+  const wasBulkRunning = useRef(false)
+  useEffect(() => {
+    if (wasBulkRunning.current && !bulkRunning) setSelected(new Set())
+    wasBulkRunning.current = bulkRunning
+  }, [bulkRunning])
   const dialogs = useContainerDialogs()
   // Every runtime-editable flag on this page, applied on mount, whenever a terminal opens,
   // and when the tab regains focus, so an admin's change in the Settings tab is not stale here.
@@ -250,6 +332,64 @@ export default function ContainersPage() {
     }
   }, [applyFeatures])
   const actionMenu = useActionMenu<DockerContainer>()
+
+  // The menu holds a snapshot of its row: close it when somebody starts operating
+  // on that container or it disappears, so a stale menu cannot send a conflicting action.
+  const menuTargetId = actionMenu.target?.containerId
+  const closeActionMenu = actionMenu.close
+  useEffect(() => {
+    if (!menuTargetId) return
+    const gone = !containers.some((c) => c.containerId === menuTargetId)
+    if (gone || remoteLockIds.has(menuTargetId) || actions.bulkOperatingIds.has(menuTargetId)) closeActionMenu()
+  }, [menuTargetId, containers, remoteLockIds, actions.bulkOperatingIds, closeActionMenu])
+
+  useEffect(() => {
+    saveViewState({ sortKey, sortDir, statusFilter })
+  }, [sortKey, sortDir, statusFilter])
+
+  // "/" jumps to the search box, unless the person is typing somewhere or a dialog or menu is open
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return
+      const target = e.target as HTMLElement | null
+      if (target?.isContentEditable) return
+      if (target?.closest?.('input, textarea, select, [role="textbox"], [role="searchbox"], [role="combobox"]')) return
+      if (document.querySelector('.MuiModal-root:not(.MuiModal-hidden)')) return
+      e.preventDefault()
+      searchRef.current?.focus()
+      searchRef.current?.select()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  const copyValue = useCallback((value: string) => {
+    copyToClipboard(value)
+      .then((copied) => copied
+        ? notify(t('containers.copy.done', { value }))
+        : notify(t('containers.copy.failed'), 'error'))
+      .catch(() => notify(t('containers.copy.failed'), 'error'))
+  }, [notify, t])
+
+  function clearFilters() {
+    setFilter('')
+    setStatusFilter('all')
+    setShowFavoritesOnly(false)
+  }
+
+  // A click on a row checks it. The cells that hold controls are left out whole
+  // (data-no-row-select): a disabled button lets its click fall through to the
+  // cell, and that must not select the row.
+  function handleRowClick(e: React.MouseEvent<HTMLElement>, id: string) {
+    // tooltips and menus render outside the row but their clicks still bubble here through React
+    if (!e.currentTarget.contains(e.target as Node)) return
+    if ((e.target as HTMLElement).closest('[data-no-row-select], button, a, input, [role="button"], .MuiChip-root')) return
+    // a double-click is for selecting a word: its second click undoes the first
+    if (e.detail === 2) { toggleSelect(id); return }
+    if (e.detail > 2) return
+    if (window.getSelection()?.toString()) return
+    toggleSelect(id)
+  }
 
   const isUp = (status: string) => status.includes('Up')
   const machineIp = window.location.hostname
@@ -291,7 +431,9 @@ export default function ContainersPage() {
   const [columnVisibility, setColumnVisibility] = useState<Record<string, boolean>>(() => loadVisibility(BASE_COLUMNS))
   const visibleColumns = columns.filter((c) => columnVisibility[c.key])
   const vis = new Set(visibleColumns.map((c) => c.key))
-  const colSpan = visibleColumns.length + 1 // +1 for checkbox column
+  // a remembered sort on a column that is now hidden would reorder rows with no arrow to explain it
+  const activeSortKey = vis.has(sortKey) ? sortKey : ''
+  const colSpan = visibleColumns.length + 2 // +2 for the checkbox and favorite columns
 
   function toggleColumn(key: string) {
     setColumnVisibility((prev) => {
@@ -332,21 +474,23 @@ export default function ContainersPage() {
   }, [loadContainers])
 
   useEffect(() => subscribeContainerUpdates(
-    loadContainers,
+    scheduleRefresh,
     (ids) => setRemoteLockIds(prev => new Set([...prev, ...ids])),
     (ids) => setRemoteLockIds(prev => {
       const next = new Set(prev)
       ids.forEach(id => next.delete(id))
       return next
     }),
-  ), [loadContainers])
+  ), [scheduleRefresh])
 
-  useEffect(() => { refreshMemoryStatus() }, [refreshMemoryStatus, containers])
+  useEffect(() => { refreshMemoryStatus() }, [refreshMemoryStatus])
 
   useEffect(() => {
     // the active-restores endpoint requires DATABASE_VIEW; skip polling (and 403 noise) without it
     if (!canDbView) return
-    const check = () => getActiveRestores().then(setActiveRestores).catch(() => setActiveRestores([]))
+    // same answer, same array: this poll must not re-render the table every three seconds
+    const apply = (next: ActiveRestore[]) => setActiveRestores((prev) => JSON.stringify(prev) === JSON.stringify(next) ? prev : next)
+    const check = () => getActiveRestores().then(apply).catch(() => apply([]))
     check()
     const interval = setInterval(check, 3000)
     return () => clearInterval(interval)
@@ -363,13 +507,16 @@ export default function ContainersPage() {
     const fireAt = nearest > now ? nearest + 6000 : now + 6000
     const delay = fireAt - now
 
+    // Through loadContainers, so this fetch obeys the same ordering as every other.
+    // An unchanged list does not re-run this effect, hence the interval: it keeps
+    // asking until the expired container is actually gone.
+    let poll: ReturnType<typeof setInterval> | undefined
     const timer = setTimeout(() => {
-      getContainers()
-        .then(setContainers)
-        .catch(() => {})
+      loadContainers()
+      poll = setInterval(loadContainers, 6000)
     }, delay)
-    return () => clearTimeout(timer)
-  }, [containers])
+    return () => { clearTimeout(timer); clearInterval(poll) }
+  }, [containers, loadContainers])
 
   const cleanupCandidates = useMemo(
     () => containers.filter(c => !isUp(c.status) && getContainerIdleDays(c) >= dialogs.cleanup.minDays),
@@ -378,7 +525,7 @@ export default function ContainersPage() {
 
   function handleSort(key: string) {
     if (key === 'actions') return
-    setSortDir(sortKey === key && sortDir === 'asc' ? 'desc' : 'asc')
+    setSortDir(activeSortKey === key && sortDir === 'asc' ? 'desc' : 'asc')
     setSortKey(key)
   }
 
@@ -407,6 +554,15 @@ export default function ContainersPage() {
     }
   }
 
+  function matchesStatus(c: DockerContainer, status: StatusFilter): boolean {
+    switch (status) {
+      case 'running': return isUp(c.status)
+      case 'stopped': return !isUp(c.status)
+      case 'expiring': return !!c.expiresAt
+      default: return true
+    }
+  }
+
   function getContainerIdleDays(c: DockerContainer): number {
     // Parse idle time from Docker status string, e.g. "Exited (0) 3 days ago"
     const match = c.status.match(/Exited\s*\(\d+\)\s+(.+)\s+ago/)
@@ -426,8 +582,8 @@ export default function ContainersPage() {
   }
 
   const filteredByStatus = useMemo(
-    () => showStoppedOnly ? containers.filter(c => !isUp(c.status)) : containers,
-    [containers, showStoppedOnly]
+    () => containers.filter(c => matchesStatus(c, statusFilter) && (!showFavoritesOnly || isFavorite(c.names))),
+    [containers, statusFilter, showFavoritesOnly, isFavorite]
   )
 
   const filtered = useMemo(() => {
@@ -436,24 +592,32 @@ export default function ContainersPage() {
       Object.values(c).some((v) => String(v ?? '').toLowerCase().includes(lc))
         || (c.tenantId ? (tenants.get(c.tenantId)?.name ?? '').toLowerCase().includes(lc) : false)
     )
-    if (!sortKey) return result
-    return [...result].sort((a, b) => {
-      const va = getContainerValue(a, sortKey).toLowerCase()
-      const vb = getContainerValue(b, sortKey).toLowerCase()
+    const sorted = !activeSortKey ? result : [...result].sort((a, b) => {
+      const va = getContainerValue(a, activeSortKey).toLowerCase()
+      const vb = getContainerValue(b, activeSortKey).toLowerCase()
       const cmp = va.localeCompare(vb)
       return sortDir === 'asc' ? cmp : -cmp
     })
-  }, [filteredByStatus, filter, sortKey, sortDir, tenants])
+    // favorites stay on top whatever the sort, and the chosen order applies inside each group
+    return favoritesFirst(sorted, (c) => isFavorite(c.names))
+  }, [filteredByStatus, filter, activeSortKey, sortDir, tenants, isFavorite])
+
+  // Rows somebody is operating on (here or in another session) cannot be acted
+  // on: they stay out of the bulk selection until the operation ends.
+  const selectable = useMemo(
+    () => filtered.filter(c => !actions.bulkOperatingIds.has(c.containerId) && !remoteLockIds.has(c.containerId)),
+    [filtered, actions.bulkOperatingIds, remoteLockIds],
+  )
 
   const toggleSelectAll = useCallback(() => {
     setSelected(prev =>
-      prev.size === filtered.length ? new Set() : new Set(filtered.map(c => c.containerId))
+      selectable.length > 0 && selectable.every(c => prev.has(c.containerId)) ? new Set() : new Set(selectable.map(c => c.containerId))
     )
-  }, [filtered])
+  }, [selectable])
 
   const selectedContainers = useMemo(
-    () => filtered.filter(c => selected.has(c.containerId)),
-    [filtered, selected],
+    () => selectable.filter(c => selected.has(c.containerId)),
+    [selectable, selected],
   )
 
   const pagination = useTablePagination(filtered, { storageKey: 'containers' })
@@ -471,6 +635,13 @@ export default function ContainersPage() {
   const runningCount = useMemo(() => containers.filter(c => isUp(c.status)).length, [containers])
   const stoppedCount = useMemo(() => containers.filter(c => !isUp(c.status)).length, [containers])
   const expiringCount = useMemo(() => containers.filter(c => c.expiresAt).length, [containers])
+  const overviewTiles: { key: StatusFilter; count: number; label: string; icon: React.ReactNode }[] = [
+    { key: 'all', count: containers.length, label: t('containers.overview.total'), icon: <Dns color="primary" sx={{ fontSize: 32 }} /> },
+    { key: 'running', count: runningCount, label: t('containers.overview.running'), icon: <CheckCircle color="success" sx={{ fontSize: 32 }} /> },
+    { key: 'stopped', count: stoppedCount, label: t('containers.overview.stopped'), icon: <StopCircle color={stoppedCount > 0 ? 'error' : 'disabled'} sx={{ fontSize: 32 }} /> },
+    { key: 'expiring', count: expiringCount, label: t('containers.overview.expiring'), icon: <Schedule color={expiringCount > 0 ? 'warning' : 'disabled'} sx={{ fontSize: 32 }} /> },
+  ]
+  const favoriteCount = useMemo(() => containers.filter(c => isFavorite(c.names)).length, [containers, isFavorite])
 
   return (
     <>
@@ -493,44 +664,49 @@ export default function ContainersPage() {
 
         {!loading && containers.length > 0 && (
           <Paper elevation={2} sx={{ p: 2.5, mb: 3, borderRadius: 2 }}>
-            <Box sx={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'space-around' }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                <Dns color="primary" sx={{ fontSize: 32 }} />
-                <Box>
-                  <Typography variant="h5" sx={{ fontWeight: 700, lineHeight: 1.2, fontFamily: "'JetBrains Mono', monospace" }}>{containers.length}</Typography>
-                  <Typography sx={{ color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.06em', fontSize: '0.65rem', fontWeight: 600 }}>{t('containers.overview.total')}</Typography>
-                </Box>
-              </Box>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                <CheckCircle color="success" sx={{ fontSize: 32 }} />
-                <Box>
-                  <Typography variant="h5" sx={{ fontWeight: 700, lineHeight: 1.2, fontFamily: "'JetBrains Mono', monospace" }}>{runningCount}</Typography>
-                  <Typography sx={{ color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.06em', fontSize: '0.65rem', fontWeight: 600 }}>{t('containers.overview.running')}</Typography>
-                </Box>
-              </Box>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                <StopCircle color={stoppedCount > 0 ? 'error' : 'disabled'} sx={{ fontSize: 32 }} />
-                <Box>
-                  <Typography variant="h5" sx={{ fontWeight: 700, lineHeight: 1.2, fontFamily: "'JetBrains Mono', monospace" }}>{stoppedCount}</Typography>
-                  <Typography sx={{ color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.06em', fontSize: '0.65rem', fontWeight: 600 }}>{t('containers.overview.stopped')}</Typography>
-                </Box>
-              </Box>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                <Schedule color={expiringCount > 0 ? 'warning' : 'disabled'} sx={{ fontSize: 32 }} />
-                <Box>
-                  <Typography variant="h5" sx={{ fontWeight: 700, lineHeight: 1.2, fontFamily: "'JetBrains Mono', monospace" }}>{expiringCount}</Typography>
-                  <Typography sx={{ color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.06em', fontSize: '0.65rem', fontWeight: 600 }}>{t('containers.overview.expiring')}</Typography>
-                </Box>
-              </Box>
+            <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', justifyContent: 'space-around', alignItems: 'center' }}>
+              {overviewTiles.map((tile) => {
+                const active = statusFilter === tile.key
+                return (
+                  <ButtonBase
+                    key={tile.key}
+                    aria-pressed={active}
+                    // an empty group cannot be picked, but an active one can always be released
+                    disabled={tile.count === 0 && !active}
+                    onClick={() => setStatusFilter(active ? 'all' : tile.key)}
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 1.5,
+                      px: 1.5,
+                      py: 0.75,
+                      borderRadius: 1.5,
+                      textAlign: 'left',
+                      border: '1px solid',
+                      borderColor: active ? 'primary.main' : 'transparent',
+                      bgcolor: active ? 'action.selected' : 'transparent',
+                      transition: 'background-color 120ms, border-color 120ms',
+                      '&:hover': { bgcolor: active ? 'action.selected' : 'action.hover' },
+                      '&.Mui-focusVisible': { borderColor: 'primary.main' },
+                    }}
+                  >
+                    {tile.icon}
+                    <Box>
+                      <Typography variant="h5" sx={OVERVIEW_COUNT_SX}>{tile.count}</Typography>
+                      <Typography sx={OVERVIEW_LABEL_SX}>{tile.label}</Typography>
+                    </Box>
+                  </ButtonBase>
+                )
+              })}
               {memoryGuardEnabled && memoryStatus?.supported && (
                 <Tooltip title={t('containers.overview.memoryTooltip', { available: memoryStatus.availableMb, threshold: memoryStatus.thresholdMb })} arrow>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, cursor: 'default' }}>
                     <Memory color={!memoryStatus.available ? 'error' : memoryStatus.availableMb < memoryStatus.thresholdMb * 2 ? 'warning' : 'success'} sx={{ fontSize: 32 }} />
                     <Box>
-                      <Typography variant="h5" sx={{ fontWeight: 700, lineHeight: 1.2, fontFamily: "'JetBrains Mono', monospace", fontSize: '1.1rem' }}>
+                      <Typography variant="h5" sx={{ ...OVERVIEW_COUNT_SX, fontSize: '1.1rem' }}>
                         {(memoryStatus.usedMb / 1024).toFixed(1)} / {(memoryStatus.totalMb / 1024).toFixed(1)} GB
                       </Typography>
-                      <Typography sx={{ color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.06em', fontSize: '0.65rem', fontWeight: 600 }}>{t('containers.overview.memory')}</Typography>
+                      <Typography sx={OVERVIEW_LABEL_SX}>{t('containers.overview.memory')}</Typography>
                     </Box>
                   </Box>
                 </Tooltip>
@@ -561,6 +737,12 @@ export default function ContainersPage() {
             size="small"
             variant="outlined"
             sx={{ flex: 1, minWidth: 200 }}
+            inputRef={searchRef}
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape') return
+              setFilter('')
+              searchRef.current?.blur()
+            }}
             slotProps={{
               input: {
                 startAdornment: (
@@ -568,24 +750,55 @@ export default function ContainersPage() {
                     <Search color="action" />
                   </InputAdornment>
                 ),
+                endAdornment: (
+                  <InputAdornment position="end">
+                    {filter ? (
+                      <Tooltip title={t('containers.empty.clearSearch')}>
+                        <IconButton size="small" edge="end" onClick={() => { setFilter(''); searchRef.current?.focus() }}>
+                          <Clear fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    ) : (
+                      <Tooltip title={t('containers.searchShortcut')}>
+                        <Box
+                          component="kbd"
+                          sx={{
+                            px: 0.75,
+                            border: '1px solid',
+                            borderColor: 'divider',
+                            borderRadius: 0.75,
+                            color: 'text.secondary',
+                            fontFamily: "'JetBrains Mono', monospace",
+                            fontSize: '0.7rem',
+                            lineHeight: 1.6,
+                          }}
+                        >
+                          /
+                        </Box>
+                      </Tooltip>
+                    )}
+                  </InputAdornment>
+                ),
               },
             }}
           />
-          <FormControlLabel
-            control={
-              <Switch
-                checked={showStoppedOnly}
-                onChange={(e) => setShowStoppedOnly(e.target.checked)}
-                size="small"
-              />
-            }
-            label={
-              <Typography variant="body2">
-                {t('containers.showStoppedOnly')} ({stoppedCount})
-              </Typography>
-            }
-          />
-          {selected.size > 0 && (
+          {(favoriteCount > 0 || showFavoritesOnly) && (
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={showFavoritesOnly}
+                  onChange={(e) => setShowFavoritesOnly(e.target.checked)}
+                  size="small"
+                />
+              }
+              label={
+                <Typography variant="body2">
+                  {t('containers.favorites.showOnly')} ({favoriteCount})
+                </Typography>
+              }
+            />
+          )}
+          {(selectedContainers.length > 0 || bulkRunning) && (
             <>
               {canOperate && (
                 <Button
@@ -620,7 +833,7 @@ export default function ContainersPage() {
                   disabled={!!actions.bulkProgress}
                   size="small"
                 >
-                  {t('common.delete')} ({selected.size})
+                  {t('common.delete')} ({selectedContainers.length})
                 </Button>
               )}
             </>
@@ -682,6 +895,29 @@ export default function ContainersPage() {
           </Box>
         )}
 
+        {loadError && (
+          <Alert
+            severity="error"
+            sx={{ mb: 2 }}
+            action={
+              <Button
+                color="inherit"
+                size="small"
+                disabled={retrying}
+                startIcon={retrying ? <CircularProgress size={14} color="inherit" /> : undefined}
+                onClick={() => {
+                  setRetrying(true)
+                  loadContainers().finally(() => setRetrying(false))
+                }}
+              >
+                {t('containers.loadFailedRetry')}
+              </Button>
+            }
+          >
+            {t('containers.loadFailed')}
+          </Alert>
+        )}
+
         <Paper elevation={0} sx={{ borderRadius: 2, border: '1px solid', borderColor: 'divider' }}>
           <TableContainer ref={tableRef}>
             <Table stickyHeader aria-label="Containers" size="small">
@@ -690,18 +926,19 @@ export default function ContainersPage() {
                 <TableCell padding="checkbox" sx={{ bgcolor: theadBg }}>
                   <Checkbox
                     size="small"
-                    checked={filtered.length > 0 && selected.size === filtered.length}
-                    indeterminate={selected.size > 0 && selected.size < filtered.length}
+                    checked={selectable.length > 0 && selectedContainers.length === selectable.length}
+                    indeterminate={selectedContainers.length > 0 && selectedContainers.length < selectable.length}
                     onChange={toggleSelectAll}
                     sx={theadCheckboxSx}
                   />
                 </TableCell>
+                <TableCell padding="none" sx={{ bgcolor: theadBg, width: 32 }} />
                 {visibleColumns.map((col) => (
                   <TableCell key={col.key} sx={{ bgcolor: theadBg, color: theadColor, fontWeight: 600 }}>
                     {col.key !== 'actions' ? (
                       <TableSortLabel
-                        active={sortKey === col.key}
-                        direction={sortKey === col.key ? sortDir : 'asc'}
+                        active={activeSortKey === col.key}
+                        direction={activeSortKey === col.key ? sortDir : 'asc'}
                         onClick={() => handleSort(col.key)}
                         sx={theadSortSx}
                       >
@@ -712,7 +949,7 @@ export default function ContainersPage() {
                 ))}
               </TableRow>
             </TableHead>
-            <TableBody>
+            <TableBody sx={ROW_CONTROLS_SX}>
               {loading && (
                 <TableRow>
                   <TableCell colSpan={colSpan} align="center" sx={{ py: 4 }}>
@@ -720,36 +957,78 @@ export default function ContainersPage() {
                   </TableCell>
                 </TableRow>
               )}
-              {!loading && filtered.length === 0 && (
+              {!loading && !loadError && containers.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={colSpan} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-                    {t('containers.noContainersFound')}
+                  <TableCell colSpan={colSpan} align="center" sx={{ py: 6 }}>
+                    <Dns sx={{ fontSize: 44, color: 'text.disabled', mb: 1 }} />
+                    <Typography variant="h6" sx={{ fontWeight: 600 }}>{t('containers.empty.title')}</Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: hasRepos && canRun ? 2 : 0 }}>
+                      {t('containers.empty.description')}
+                    </Typography>
+                    {hasRepos && canRun && (
+                      <Button variant="contained" color="success" startIcon={<AddCircleOutline />} onClick={() => setModalOpen(true)}>
+                        {t('containers.newContainer')}
+                      </Button>
+                    )}
                   </TableCell>
                 </TableRow>
               )}
-              {pagination.paginatedData.map((c) => {
+              {!loading && containers.length > 0 && filtered.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={colSpan} align="center" sx={{ py: 5 }}>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                      {t('containers.empty.noMatch')}
+                    </Typography>
+                    <Button size="small" variant="outlined" color="inherit" startIcon={<FilterAltOff />} onClick={clearFilters}>
+                      {t('containers.empty.clearFilters')}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              )}
+              {pagination.paginatedData.map((c, index, rows) => {
                 const isBulkOperating = actions.bulkOperatingIds.has(c.containerId) || remoteLockIds.has(c.containerId)
+                const favorite = isFavorite(c.names)
+                // a heavier rule under the last favorite, so the pinned block reads as a group
+                const endsFavorites = favorite && index < rows.length - 1 && !isFavorite(rows[index + 1].names)
                 return (
                 <TableRow
                   key={c.containerId}
                   hover={!isBulkOperating}
-                  selected={selected.has(c.containerId)}
-                  sx={isBulkOperating ? { opacity: 0.5 } : { cursor: 'pointer' }}
+                  selected={!isBulkOperating && selected.has(c.containerId)}
+                  sx={{
+                    ...(isBulkOperating ? { opacity: 0.5 } : { cursor: 'pointer' }),
+                    ...(endsFavorites && { '& > td': { borderBottomWidth: 2 } }),
+                  }}
+                  onClick={isBulkOperating ? undefined : (e) => handleRowClick(e, c.containerId)}
                   onContextMenu={isBulkOperating ? undefined : (e) => {
                     e.preventDefault()
                     actionMenu.openByPosition({ top: e.clientY, left: e.clientX }, c)
                   }}
                 >
-                  <TableCell padding="checkbox">
+                  <TableCell padding="checkbox" data-no-row-select>
                     {isBulkOperating
                       ? <CircularProgress size={20} />
                       : <Checkbox size="small" checked={selected.has(c.containerId)} onChange={() => toggleSelect(c.containerId)} />
                     }
                   </TableCell>
+                  <TableCell padding="none" sx={{ width: 32 }} data-no-row-select>
+                    <Tooltip title={favorite ? t('containers.favorites.remove') : t('containers.favorites.add')}>
+                      <IconButton
+                        className={favorite ? 'favorite-toggle is-favorite' : 'favorite-toggle'}
+                        size="small"
+                        aria-pressed={favorite}
+                        onClick={() => toggleFavorite(c.names)}
+                        sx={{ p: 0.5, color: favorite ? 'warning.main' : 'text.secondary' }}
+                      >
+                        {favorite ? <Star fontSize="small" /> : <StarBorder fontSize="small" />}
+                      </IconButton>
+                    </Tooltip>
+                  </TableCell>
                   {vis.has('names') && (
                     <TableCell sx={{ fontWeight: 600, fontFamily: "'JetBrains Mono', monospace", fontSize: '0.85rem' }}>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                         {c.names}
+                        <CopyButton label={t('containers.copy.name')} onClick={() => copyValue(c.names)} />
                         {schedulingFeatureEnabled && containerSchedules.has(c.containerId) && (() => {
                           const schedules = containerSchedules.get(c.containerId)!
                           const summary = schedules.map(s => `${s.name} (${s.action})`).join(', ')
@@ -813,7 +1092,18 @@ export default function ContainersPage() {
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 clickable
-                                sx={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '0.75rem', height: 24 }}
+                                // the chip's trailing icon slot, used here to copy host:port instead of opening it
+                                deleteIcon={<ContentCopy titleAccess={t('containers.copy.address')} />}
+                                onDelete={(e: React.SyntheticEvent) => {
+                                  e.preventDefault()
+                                  copyValue(`${machineIp}:${port.trim()}`)
+                                }}
+                                sx={{
+                                  fontFamily: "'JetBrains Mono', monospace",
+                                  fontSize: '0.75rem',
+                                  height: 24,
+                                  '& .MuiChip-deleteIcon': { fontSize: 13, mr: '6px', color: 'inherit', opacity: 0.45, '&:hover': { color: 'inherit', opacity: 1 } },
+                                }}
                               />
                             ))
                           : <Typography variant="body2" color="text.secondary">-</Typography>}
@@ -853,7 +1143,7 @@ export default function ContainersPage() {
                     </TableCell>
                   )}
                   {vis.has('expires') && (
-                    <TableCell>
+                    <TableCell data-no-row-select>
                       {c.protectedFlag ? (
                         c.expiresAt ? (
                           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
@@ -927,10 +1217,17 @@ export default function ContainersPage() {
                   {vis.has('created') &&<TableCell sx={{ fontSize: '0.85rem', color: 'text.secondary', whiteSpace: 'nowrap' }}>{formatBackendDate(c.created)}</TableCell>}
                   {vis.has('createdBy') &&<TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '0.85rem' }}>{c.createdBy || '-'}</TableCell>}
                   {vis.has('tenantId') &&<TableCell><TenantCell tenantId={c.tenantId} sharedWithTenants={c.sharedWithTenants} tenants={tenants} /></TableCell>}
-                  {vis.has('containerId') &&<TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '0.8rem' }}>{c.containerId}</TableCell>}
+                  {vis.has('containerId') && (
+                    <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontSize: '0.8rem' }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        {c.containerId}
+                        <CopyButton label={t('containers.copy.id')} onClick={() => copyValue(c.containerId)} />
+                      </Box>
+                    </TableCell>
+                  )}
                   {vis.has('command') &&<TableCell>{c.command}</TableCell>}
                   {vis.has('actions') && (
-                    <TableCell>
+                    <TableCell data-no-row-select>
                       {isBulkOperating ? (
                         <Tooltip title={t('containers.logs.title', { name: c.names })}>
                           <IconButton size="small" onClick={() => dialogs.openLogs(c)} sx={{ opacity: 1 }}>
@@ -1130,6 +1427,22 @@ export default function ContainersPage() {
                 <ListItemText>{t('schedules.title')}</ListItemText>
               </MenuItem>
             ),
+
+            <Divider key="favorite-divider" />,
+
+            <MenuItem
+              key="favorite"
+              onClick={() => {
+                if (!actionMenu.target) return
+                toggleFavorite(actionMenu.target.names)
+                actionMenu.close()
+              }}
+            >
+              <ListItemIcon>
+                {isFavorite(actionMenu.target.names) ? <Star fontSize="small" sx={{ color: 'warning.main' }} /> : <StarBorder fontSize="small" />}
+              </ListItemIcon>
+              <ListItemText>{isFavorite(actionMenu.target.names) ? t('containers.favorites.remove') : t('containers.favorites.add')}</ListItemText>
+            </MenuItem>,
 
             (!canOperate || actionMenu.target.protectedFlag) ? null : <Divider key="exp-divider" />,
 
