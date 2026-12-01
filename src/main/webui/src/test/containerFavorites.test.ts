@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
-import { favoritesFirst, favoritesStorageKey, readFavorites, readFavoritesOnly, writeFavorites, writeFavoritesOnly } from '../utils/containerFavorites'
+import { favoritesFirst, favoritesStorageKey, readFavorites, readFavoritesOnly, swapFavorites, writeFavorites, writeFavoritesOnly } from '../utils/containerFavorites'
 import { useFavoriteContainers } from '../hooks/useFavoriteContainers'
 
 // a plain in-memory store: the runtime's own localStorage global is not a full Storage here
@@ -70,6 +70,14 @@ describe('favoritesFirst', () => {
     expect(result).toEqual(['b', 'd', 'a', 'c'])
   })
 
+  it('puts the favorites in the given order when a rank is passed', () => {
+    const order = ['d', 'b']
+    const result = favoritesFirst(['a', 'b', 'c', 'd'], (n) => order.includes(n), (n) => order.indexOf(n))
+    expect(result).toEqual(['d', 'b', 'a', 'c'])
+    // also when everything is a favorite
+    expect(favoritesFirst(['b', 'd'], () => true, (n) => order.indexOf(n))).toEqual(['d', 'b'])
+  })
+
   it('leaves the list alone when nothing or everything is a favorite', () => {
     const items = ['a', 'b']
     expect(favoritesFirst(items, () => false)).toBe(items)
@@ -77,7 +85,29 @@ describe('favoritesFirst', () => {
   })
 })
 
+describe('swapFavorites', () => {
+  it('trades the places of two names and keeps the rest', () => {
+    expect([...swapFavorites(new Set(['a', 'b', 'c']), 'a', 'c')]).toEqual(['c', 'b', 'a'])
+  })
+
+  it('changes nothing when a name is not in the list', () => {
+    const list = new Set(['a', 'b'])
+    expect(swapFavorites(list, 'a', 'zzz')).toBe(list)
+    expect(swapFavorites(list, 'a', 'a')).toBe(list)
+  })
+})
+
 describe('useFavoriteContainers', () => {
+  it('adds a new favorite at the end and stores a changed order', () => {
+    const { result } = renderHook(() => useFavoriteContainers('ana'))
+    act(() => result.current.toggleFavorite('api'))
+    act(() => result.current.toggleFavorite('web'))
+    expect([...result.current.favorites]).toEqual(['api', 'web'])
+    act(() => result.current.swapFavoriteOrder('api', 'web'))
+    expect([...result.current.favorites]).toEqual(['web', 'api'])
+    expect([...readFavorites(favoritesStorageKey('ana'))]).toEqual(['web', 'api'])
+  })
+
   it('toggles and persists a favorite', () => {
     const { result } = renderHook(() => useFavoriteContainers('ana'))
     act(() => result.current.toggleFavorite('api'))

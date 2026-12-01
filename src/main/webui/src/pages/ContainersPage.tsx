@@ -179,7 +179,8 @@ function loadVisibility(columns: ColumnDef[]): Record<string, boolean> {
 export default function ContainersPage() {
   const { notify, confirm } = useNotification()
   const { rbacEnabled, hasPermission, currentUser } = useAuth()
-  const { isFavorite, toggleFavorite } = useFavoriteContainers(currentUser?.username)
+  const { favorites, isFavorite, toggleFavorite } = useFavoriteContainers(currentUser?.username)
+  const favoriteRank = useMemo(() => new Map([...favorites].map((name, index) => [name, index])), [favorites])
   const tenants = useTenants()
   const canOperate = hasPermission(P.CONTAINERS_OPERATE)
   const canRun = hasPermission(P.CONTAINERS_RUN)
@@ -576,6 +577,13 @@ export default function ContainersPage() {
 
   function handleSort(key: string) {
     if (key === 'actions') return
+    // ascending, descending, then no sort at all: without the third step there was no
+    // way back to the natural order, in which the favorites follow the user's own
+    if (activeSortKey === key && sortDir === 'desc') {
+      setSortKey('')
+      setSortDir('asc')
+      return
+    }
     setSortDir(activeSortKey === key && sortDir === 'asc' ? 'desc' : 'asc')
     setSortKey(key)
   }
@@ -650,8 +658,10 @@ export default function ContainersPage() {
       return sortDir === 'asc' ? cmp : -cmp
     })
     // favorites stay on top whatever the sort, and the chosen order applies inside each group
-    return favoritesFirst(sorted, (c) => isFavorite(c.names))
-  }, [filteredByStatus, filter, activeSortKey, sortDir, tenants, isFavorite])
+    // ...and with no column sort, the favorites come in the order the user gave them
+    const rank = activeSortKey ? undefined : (c: DockerContainer) => favoriteRank.get(c.names) ?? 0
+    return favoritesFirst(sorted, (c) => isFavorite(c.names), rank)
+  }, [filteredByStatus, filter, activeSortKey, sortDir, tenants, isFavorite, favoriteRank])
 
   // Rows somebody is operating on (here or in another session) cannot be acted
   // on: they stay out of the bulk selection until the operation ends.

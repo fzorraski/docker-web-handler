@@ -203,6 +203,17 @@ const ptBR: typeof en = {
       notAvailable: 'Indisponíveis',
       unavailable: 'O container "{{name}}" não está disponível.',
       terminalUnavailable: 'O terminal não está disponível para "{{name}}".',
+      moveUp: 'Mover para cima',
+      moveDown: 'Mover para baixo',
+      keys: {
+        move: 'mover',
+        reorder: 'reordenar',
+        jump: 'ir para',
+        open: 'abrir porta',
+        startStop: 'iniciar/parar',
+        terminal: 'terminal',
+        logs: 'logs',
+      },
     },
     bulk: {
       confirmStart: 'Iniciar {{count}} container(s)?',

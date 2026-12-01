@@ -7,7 +7,7 @@ import {
   Alert, Box, Button, Chip, CircularProgress, Divider, IconButton, Popover, Tooltip, Typography,
 } from '@mui/material'
 import type { SxProps, Theme } from '@mui/material'
-import { Code, FiberManualRecord, PlayArrow, Star, Stop, Terminal } from '@mui/icons-material'
+import { Code, FiberManualRecord, KeyboardArrowDown, KeyboardArrowUp, PlayArrow, Star, Stop, Terminal } from '@mui/icons-material'
 import type { DockerContainer } from '../types'
 import { getContainers, getFeatures } from '../services/containerService'
 import { subscribeContainerUpdates } from '../services/sseService'
@@ -43,7 +43,7 @@ export default function FavoritesQuickAccess({ buttonSx, onNavigate, shortcut = 
   const canOperate = hasPermission(P.CONTAINERS_OPERATE)
   const canTerminal = hasPermission(P.TERMINAL_ACCESS)
   const canViewLogs = hasPermission(P.LOGS_VIEW)
-  const { favorites, toggleFavorite } = useFavoriteContainers(currentUser?.username)
+  const { favorites, toggleFavorite, swapFavoriteOrder } = useFavoriteContainers(currentUser?.username)
 
   // under the star when clicked, in the middle of the page when summoned by the keyboard
   const [placement, setPlacement] = useState<'anchored' | 'centered' | null>(null)
@@ -142,13 +142,194 @@ export default function FavoritesQuickAccess({ buttonSx, onNavigate, shortcut = 
 
   const { present, missing } = useMemo(() => {
     const byName = new Map((containers ?? []).map((c) => [c.names, c]))
-    const names = [...favorites].sort((a, b) => a.localeCompare(b))
+    // the stored order is the user's own
+    const names = [...favorites]
     return {
       present: names.flatMap((name) => byName.get(name) ?? []),
       // only known once a list has arrived: before that every favorite would look missing
       missing: containers ? names.filter((name) => !byName.has(name)) : [],
     }
   }, [containers, favorites])
+
+  const host = window.location.hostname
+
+  // What can be done with a favorite right now; the buttons and the keys both go by it.
+  function rowState(c: DockerContainer) {
+    const up = isContainerUp(c.status)
+    const stopping = actions.stoppingId === c.containerId
+    const starting = startingId === c.containerId
+    // same rule as the table: no actions on a container in the middle of an operation
+    const locked = lockedIds.has(c.containerId) && !stopping && !starting
+    return {
+      up,
+      links: containerPortLinks(c, host),
+      stopping,
+      starting,
+      locked,
+      // a refresh can show the new state before the request that caused it has returned
+      canStop: !locked && !starting && canOperate && up && !c.protectedFlag,
+      canStart: !locked && !stopping && canOperate && !up,
+      canOpenTerminal: !locked && !stopping && terminalEnabled && canTerminal && up,
+    }
+  }
+
+  // ---- keyboard: one favorite is highlighted and the keys act on it
+  // The highlight follows the container, not the row number: the list is rebuilt on
+  // every update, and a key must never land on whatever slid into that position.
+  const [activeName, setActiveName] = useState<string | null>(null)
+  const lastActiveIndex = useRef(0)
+  const foundIndex = activeName === null ? -1 : present.findIndex((c) => c.names === activeName)
+  // when the highlighted favorite is gone, the row that took its place gets the highlight
+  const activeIndex = foundIndex >= 0 ? foundIndex : Math.max(0, Math.min(lastActiveIndex.current, present.length - 1))
+  lastActiveIndex.current = activeIndex
+  const setActiveIndex = (index: number) => setActiveName(present[index]?.names ?? null)
+
+  const activeRowRef = useRef<HTMLDivElement>(null)
+  const popoverRef = useRef<HTMLDivElement>(null)
+  // only a move made with the keys scrolls: scrolling on hover would slide the list under the pointer
+  const scrollToActive = useRef(false)
+  useEffect(() => {
+    if (!open) return
+    setActiveName(null)
+    lastActiveIndex.current = 0
+    lastG.current = 0
+  }, [open])
+  useEffect(() => {
+    if (!scrollToActive.current) return
+    scrollToActive.current = false
+    activeRowRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [activeIndex])
+
+  // The row trades places with its neighbour among the favorites shown; the highlight
+  // goes with it, since it follows the container.
+  function moveRow(index: number, delta: number) {
+    const moved = present[index]
+    const neighbour = present[index + delta]
+    if (!moved || !neighbour || delta === 0) return
+    if (!swapFavoriteOrder(moved.names, neighbour.names)) return
+    scrollToActive.current = true
+    setActiveName(moved.names)
+  }
+
+  // The pointer only takes the highlight when it has really travelled. Rows slide
+  // under a resting pointer when the list scrolls or two rows trade places, and
+  // browsers report that as a mouse move too; after a click on a move button the
+  // row has left the pointer, and the hand's jitter must not hand the highlight
+  // to the row that arrived.
+  const lastPointer = useRef<{ x: number; y: number } | null>(null)
+  const pointerHold = useRef<{ x: number; y: number } | null>(null)
+  function onRowPointerMove(e: React.MouseEvent, index: number) {
+    const last = lastPointer.current
+    lastPointer.current = { x: e.clientX, y: e.clientY }
+    if (last && last.x === e.clientX && last.y === e.clientY) return
+    const hold = pointerHold.current
+    if (hold) {
+      if (Math.hypot(e.clientX - hold.x, e.clientY - hold.y) < 16) return
+      pointerHold.current = null
+    }
+    if (index !== activeIndex) setActiveIndex(index)
+  }
+  function onMoveButton(e: React.MouseEvent, index: number, delta: number) {
+    // a click made with the keyboard has no position
+    if (e.detail > 0) pointerHold.current = { x: e.clientX, y: e.clientY }
+    moveRow(index, delta)
+  }
+
+  // A favorite that vanished hands the highlight to the row that took its place for
+  // good: if it comes back (an upgrade recreates it), the highlight does not jump back.
+  useEffect(() => {
+    if (activeName !== null && foundIndex < 0 && present.length > 0) setActiveName(present[activeIndex]?.names ?? null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeName, foundIndex, present.length])
+
+  const lastG = useRef(0)
+  // always the latest closure, so the listener is attached once per opening
+  const onPanelKey = useRef<(e: KeyboardEvent) => void>(() => {})
+  onPanelKey.current = (e) => {
+    // autofill and password managers send key events without a key
+    if (!e.key || e.ctrlKey || e.metaKey || e.isComposing || e.defaultPrevented) return
+    const target = e.target as HTMLElement | null
+    if (target?.isContentEditable || target?.closest?.('input, textarea, select')) return
+    // A confirmation or any other dialog on top of the panel owns the keyboard. The
+    // panel itself may sit on top of one (the mobile drawer), so it is the topmost
+    // open dialog that counts, not how many there are.
+    const openModals = document.querySelectorAll('.MuiModal-root:not(.MuiModal-hidden)')
+    if (openModals[openModals.length - 1] !== popoverRef.current) return
+    if (present.length === 0) return
+
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
+    if (key !== 'g') lastG.current = 0
+
+    // Shift+J / Shift+K (or Alt+arrows) carry the highlighted favorite down or up the list
+    const down = key === 'j' || key === 'ArrowDown'
+    const up = key === 'k' || key === 'ArrowUp'
+    if ((e.shiftKey && (key === 'j' || key === 'k')) || (e.altKey && (key === 'ArrowDown' || key === 'ArrowUp'))) {
+      e.preventDefault()
+      // one step per press: a held key would rewrite the stored list thirty times a second
+      if (e.repeat) return
+      moveRow(Math.min(activeIndex, present.length - 1), down ? 1 : up ? -1 : 0)
+      return
+    }
+    if (e.altKey) return
+    const moving = ['ArrowDown', 'ArrowUp', 'j', 'k'].includes(key)
+    // a held key may keep moving the highlight, but must not repeat an action
+    if (e.repeat && !moving) return
+
+    const move = (index: number) => {
+      e.preventDefault()
+      const next = Math.min(Math.max(index, 0), present.length - 1)
+      if (next === activeIndex) return
+      // A button of the row being left may still have the focus, and Enter or Space
+      // would press it. Letting go of it keeps the keys on the highlighted row.
+      const focused = document.activeElement as HTMLElement | null
+      if (focused?.closest?.('[data-favorite-row]')) focused.blur()
+      scrollToActive.current = true
+      setActiveIndex(next)
+    }
+    const c = present[Math.min(activeIndex, present.length - 1)]
+    const state = rowState(c)
+    const act = (run: () => void) => { e.preventDefault(); run() }
+
+    // Vim: G is the last row, gg the first
+    if (key === 'g' && e.shiftKey) return move(present.length - 1)
+    if (key === 'g') {
+      const now = Date.now()
+      if (now - lastG.current < 600) { lastG.current = 0; return move(0) }
+      lastG.current = now
+      return
+    }
+    switch (key) {
+      case 'ArrowDown': case 'j': return move(activeIndex + 1)
+      case 'ArrowUp': case 'k': return move(activeIndex - 1)
+      case 'Home': return move(0)
+      case 'End': return move(present.length - 1)
+      case 'Enter':
+        // Enter on a focused button or link is that control's own click
+        if (target?.closest?.('button, a')) return
+      // falls through
+      case 'o':
+        if (state.links.length > 0) act(() => window.open(state.links[0].href, '_blank', 'noopener,noreferrer'))
+        return
+      case 't':
+        if (state.canOpenTerminal) act(() => handOff({ type: 'terminal', name: c.names }))
+        return
+      case 'l':
+        if (canViewLogs) act(() => handOff({ type: 'logs', name: c.names }))
+        return
+      case 's':
+        if (state.canStop && !state.stopping) act(() => actions.handleStop(c.containerId, c.names, c.protectedFlag))
+        else if (state.canStart && !state.starting) act(() => start(c))
+        return
+      default:
+        if (/^[1-9]$/.test(e.key) && Number(e.key) <= present.length) move(Number(e.key) - 1)
+    }
+  }
+  useEffect(() => {
+    if (!open) return
+    const listener = (e: KeyboardEvent) => onPanelKey.current(e)
+    document.addEventListener('keydown', listener)
+    return () => document.removeEventListener('keydown', listener)
+  }, [open])
 
   function handOff(action: ContainerQuickAction) {
     close()
@@ -158,7 +339,6 @@ export default function FavoritesQuickAccess({ buttonSx, onNavigate, shortcut = 
     navigate('/', { state, replace: location.pathname === '/' })
   }
 
-  const host = window.location.hostname
   // kept while the panel fades out, so it does not jump to the other position on its way
   const lastPlacement = useRef<'anchored' | 'centered'>('anchored')
   if (placement) lastPlacement.current = placement
@@ -192,6 +372,7 @@ export default function FavoritesQuickAccess({ buttonSx, onNavigate, shortcut = 
       )}
 
       <Popover
+        ref={popoverRef}
         open={open}
         onClose={close}
         {...(centered ? {
@@ -207,7 +388,7 @@ export default function FavoritesQuickAccess({ buttonSx, onNavigate, shortcut = 
         slotProps={{
           // centred it reads as a dialog, so the page behind is dimmed like one
           backdrop: { invisible: !centered },
-          paper: { sx: { width: centered ? 520 : 400, maxWidth: 'calc(100vw - 32px)', maxHeight: centered ? '64vh' : '70vh', display: 'flex', flexDirection: 'column' } },
+          paper: { role: 'dialog', 'aria-label': t('containers.favorites.quickAccess'), sx: { width: centered ? 520 : 400, maxWidth: 'calc(100vw - 32px)', maxHeight: centered ? '64vh' : '70vh', display: 'flex', flexDirection: 'column' } },
         }}
       >
         <Box sx={{ px: 2, py: 1.25, display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -242,19 +423,32 @@ export default function FavoritesQuickAccess({ buttonSx, onNavigate, shortcut = 
           )}
 
           {present.map((c, index) => {
-            const up = isContainerUp(c.status)
-            const links = containerPortLinks(c, host)
-            const stopping = actions.stoppingId === c.containerId
-            // same rule as the table: no actions on a container in the middle of an operation
-            const starting = startingId === c.containerId
-            const locked = lockedIds.has(c.containerId) && !stopping && !starting
+            const { up, links, stopping, starting, locked, canStop, canStart, canOpenTerminal } = rowState(c)
+            const active = index === activeIndex
             return (
               <Box
                 key={c.containerId}
                 data-testid="favorite-row"
-                sx={{ px: 2, py: 1, borderTop: index === 0 ? 0 : '1px solid', borderColor: 'divider' }}
+                data-favorite-row
+                ref={active ? activeRowRef : undefined}
+                aria-current={active ? 'true' : undefined}
+                onMouseMove={(e) => onRowPointerMove(e, index)}
+                // tabbing to a button makes its row the one the keys act on
+                onFocus={() => { if (!active) setActiveIndex(index) }}
+                sx={{
+                  px: 2,
+                  py: 1,
+                  borderTop: index === 0 ? 0 : '1px solid',
+                  borderColor: 'divider',
+                  // the row the keyboard acts on
+                  boxShadow: active ? (theme) => `inset 3px 0 0 ${theme.palette.primary.main}` : 'none',
+                  bgcolor: active ? 'action.hover' : 'transparent',
+                }}
               >
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                  <Typography component="span" aria-hidden sx={{ width: 12, mr: 0.25, fontFamily: MONO, fontSize: '0.7rem', color: 'text.disabled', flexShrink: 0 }}>
+                    {index < 9 ? index + 1 : ''}
+                  </Typography>
                   <Tooltip title={c.status}>
                     <FiberManualRecord sx={{ fontSize: 10, color: up ? 'success.main' : 'error.main', flexShrink: 0 }} />
                   </Tooltip>
@@ -266,8 +460,29 @@ export default function FavoritesQuickAccess({ buttonSx, onNavigate, shortcut = 
                     {c.names}
                   </Typography>
 
+                  {/* Always there, so the row does not reflow and Tab reaches them; seen on the
+                      highlighted row. At the edge a button is marked unavailable instead of
+                      disabled: disabling the button that has the focus drops the focus, and
+                      the next Enter would then open the row's port. */}
+                  {present.length > 1 && (
+                    <Box sx={{ display: 'flex', opacity: active ? 1 : 0, '&:focus-within': { opacity: 1 } }}>
+                      {([[-1, 'moveUp', index === 0], [1, 'moveDown', index === present.length - 1]] as const).map(([delta, label, atEdge]) => (
+                        <IconButton
+                          key={label}
+                          size="small"
+                          aria-label={t(`containers.favorites.${label}`)}
+                          title={t(`containers.favorites.${label}`)}
+                          aria-disabled={atEdge || undefined}
+                          onClick={(e) => { if (!atEdge) onMoveButton(e, index, delta) }}
+                          sx={{ p: 0.125, ...(atEdge && { opacity: 0.38, cursor: 'default' }) }}
+                        >
+                          {delta < 0 ? <KeyboardArrowUp sx={{ fontSize: 18 }} /> : <KeyboardArrowDown sx={{ fontSize: 18 }} />}
+                        </IconButton>
+                      ))}
+                    </Box>
+                  )}
                   {locked && <CircularProgress size={16} sx={{ mx: 0.75 }} />}
-                  {!locked && canOperate && up && !c.protectedFlag && (
+                  {canStop && (
                     <Tooltip title={stopping ? t('containers.stopping') : t('containers.stop')}>
                       <span>
                         <IconButton
@@ -283,7 +498,7 @@ export default function FavoritesQuickAccess({ buttonSx, onNavigate, shortcut = 
                       </span>
                     </Tooltip>
                   )}
-                  {!locked && canOperate && !up && (
+                  {canStart && (
                     <Tooltip title={t('containers.start')}>
                       <span>
                         <IconButton
@@ -298,7 +513,7 @@ export default function FavoritesQuickAccess({ buttonSx, onNavigate, shortcut = 
                       </span>
                     </Tooltip>
                   )}
-                  {!locked && !stopping && terminalEnabled && canTerminal && up && (
+                  {canOpenTerminal && (
                     <Tooltip title={t('containers.terminal.openTerminal')}>
                       <IconButton size="small" onClick={() => handOff({ type: 'terminal', name: c.names })}>
                         <Code fontSize="small" />
@@ -364,6 +579,29 @@ export default function FavoritesQuickAccess({ buttonSx, onNavigate, shortcut = 
             </>
           )}
         </Box>
+
+        {present.length > 0 && (
+          <>
+            <Divider />
+            <Box data-testid="favorite-keys" sx={{ px: 2, py: 0.75, display: 'flex', flexWrap: 'wrap', columnGap: 1.5, rowGap: 0.25, color: 'text.secondary', fontSize: '0.7rem' }}>
+              {/* only the keys this user can actually use */}
+              {([
+                ['↑↓ j k', 'move', true],
+                ['1–9', 'jump', true],
+                ['Shift+J/K', 'reorder', present.length > 1],
+                ['Enter', 'open', true],
+                ['S', 'startStop', canOperate],
+                ['T', 'terminal', terminalEnabled && canTerminal],
+                ['L', 'logs', canViewLogs],
+              ] as const).filter(([, , shown]) => shown).map(([keys, label]) => (
+                <Box key={label} component="span" sx={{ whiteSpace: 'nowrap' }}>
+                  <Box component="kbd" sx={{ fontFamily: MONO, color: 'text.primary' }}>{keys}</Box>
+                  {' '}{t(`containers.favorites.keys.${label}`)}
+                </Box>
+              ))}
+            </Box>
+          </>
+        )}
       </Popover>
     </>
   )

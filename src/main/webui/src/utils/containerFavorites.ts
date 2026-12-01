@@ -14,6 +14,9 @@ export function favoritesStorageKey(username?: string | null): string {
 /**
  * Favorites are keyed by container name, not id: upgrading a container recreates
  * it under the same name with a new id, and the star has to survive that.
+ *
+ * The order of the stored list is the user's own order: a new favorite goes to
+ * the end, and the quick access panel lets them be moved.
  */
 export function readFavorites(storageKey: string): Set<string> {
   try {
@@ -50,10 +53,26 @@ export function writeFavoritesOnly(username: string | null | undefined, enabled:
   try { localStorage.setItem(favoritesOnlyKey(username), String(enabled)) } catch { /* ignore */ }
 }
 
-/** Moves favorites to the top, keeping the incoming order inside each group. */
-export function favoritesFirst<T>(items: T[], isFavorite: (item: T) => boolean): T[] {
+/**
+ * Moves favorites to the top. Inside each group the incoming order is kept, unless
+ * `rank` is given: then the favorites follow it (the user's own order).
+ */
+export function favoritesFirst<T>(items: T[], isFavorite: (item: T) => boolean, rank?: (item: T) => number): T[] {
   const top: T[] = []
   const rest: T[] = []
   for (const item of items) (isFavorite(item) ? top : rest).push(item)
-  return top.length === 0 || rest.length === 0 ? items : [...top, ...rest]
+  if (rank) top.sort((a, b) => rank(a) - rank(b))
+  else if (top.length === 0 || rest.length === 0) return items
+  return [...top, ...rest]
+}
+
+/** The list with two of its names trading places; unchanged when either is not in it. */
+export function swapFavorites(favorites: Set<string>, a: string, b: string): Set<string> {
+  const names = [...favorites]
+  const i = names.indexOf(a)
+  const j = names.indexOf(b)
+  if (i < 0 || j < 0 || i === j) return favorites
+  names[i] = b
+  names[j] = a
+  return new Set(names)
 }

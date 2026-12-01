@@ -203,6 +203,17 @@ const es: typeof en = {
       notAvailable: 'No disponibles',
       unavailable: 'El contenedor "{{name}}" no está disponible.',
       terminalUnavailable: 'El terminal no está disponible para "{{name}}".',
+      moveUp: 'Mover arriba',
+      moveDown: 'Mover abajo',
+      keys: {
+        move: 'mover',
+        reorder: 'reordenar',
+        jump: 'ir a',
+        open: 'abrir puerto',
+        startStop: 'iniciar/detener',
+        terminal: 'terminal',
+        logs: 'logs',
+      },
     },
     bulk: {
       confirmStart: 'Iniciar {{count}} container(es)?',

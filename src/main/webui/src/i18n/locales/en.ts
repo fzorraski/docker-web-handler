@@ -201,6 +201,17 @@ const en = {
       notAvailable: 'Not available',
       unavailable: 'Container "{{name}}" is not available.',
       terminalUnavailable: 'The terminal is not available for "{{name}}".',
+      moveUp: 'Move up',
+      moveDown: 'Move down',
+      keys: {
+        move: 'move',
+        reorder: 'reorder',
+        jump: 'jump',
+        open: 'open port',
+        startStop: 'start/stop',
+        terminal: 'terminal',
+        logs: 'logs',
+      },
     },
     bulk: {
       confirmStart: 'Start {{count}} container(s)?',
