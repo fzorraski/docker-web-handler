@@ -33,6 +33,23 @@ export function writeFavorites(storageKey: string, favorites: Set<string>): bool
   }
 }
 
+// "Favorites only" is remembered beside the favorites themselves, per user: kept
+// with the browser-wide view state, the next person to log in would start on a
+// list filtered by somebody else's choice.
+// A prefix of its own: built on the favorites key, the anonymous switch would land
+// on the very key that holds the favorites of a user called "only".
+export function favoritesOnlyKey(username?: string | null): string {
+  return username ? `containerFavoritesOnly:${username}` : 'containerFavoritesOnly'
+}
+
+export function readFavoritesOnly(username?: string | null): boolean {
+  try { return localStorage.getItem(favoritesOnlyKey(username)) === 'true' } catch { return false }
+}
+
+export function writeFavoritesOnly(username: string | null | undefined, enabled: boolean): void {
+  try { localStorage.setItem(favoritesOnlyKey(username), String(enabled)) } catch { /* ignore */ }
+}
+
 /** Moves favorites to the top, keeping the incoming order inside each group. */
 export function favoritesFirst<T>(items: T[], isFavorite: (item: T) => boolean): T[] {
   const top: T[] = []

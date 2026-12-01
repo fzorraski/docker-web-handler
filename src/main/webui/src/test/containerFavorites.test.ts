@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
-import { favoritesFirst, favoritesStorageKey, readFavorites, writeFavorites } from '../utils/containerFavorites'
+import { favoritesFirst, favoritesStorageKey, readFavorites, readFavoritesOnly, writeFavorites, writeFavoritesOnly } from '../utils/containerFavorites'
 import { useFavoriteContainers } from '../hooks/useFavoriteContainers'
 
 // a plain in-memory store: the runtime's own localStorage global is not a full Storage here
@@ -36,6 +36,31 @@ describe('readFavorites', () => {
   it('drops entries that are not strings', () => {
     localStorage.setItem('k', '["api", 3, null]')
     expect([...readFavorites('k')]).toEqual(['api'])
+  })
+})
+
+describe('favorites only', () => {
+  it('is off until switched on, and remembered per user', () => {
+    expect(readFavoritesOnly('ana')).toBe(false)
+    writeFavoritesOnly('ana', true)
+    expect(readFavoritesOnly('ana')).toBe(true)
+    expect(readFavoritesOnly('bob')).toBe(false)
+    writeFavoritesOnly('ana', false)
+    expect(readFavoritesOnly('ana')).toBe(false)
+  })
+
+  it('does not disturb the list of favorites', () => {
+    writeFavorites(favoritesStorageKey('ana'), new Set(['api']))
+    writeFavoritesOnly('ana', true)
+    expect([...readFavorites(favoritesStorageKey('ana'))]).toEqual(['api'])
+  })
+
+  it('never shares a key with any user\'s list, not even a user called "only"', () => {
+    writeFavorites(favoritesStorageKey('only'), new Set(['api']))
+    writeFavoritesOnly(undefined, true)
+    writeFavoritesOnly('only', true)
+    expect([...readFavorites(favoritesStorageKey('only'))]).toEqual(['api'])
+    expect(readFavoritesOnly(undefined)).toBe(true)
   })
 })
 

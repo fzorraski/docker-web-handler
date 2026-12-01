@@ -48,7 +48,7 @@ import { useActionMenu } from '../hooks/useActionMenu'
 import { useTablePagination } from '../hooks/useTablePagination'
 import { useFavoriteContainers } from '../hooks/useFavoriteContainers'
 import { useCoalescedRefresh } from '../hooks/useCoalescedRefresh'
-import { favoritesFirst } from '../utils/containerFavorites'
+import { favoritesFirst, favoritesOnlyKey, readFavoritesOnly, writeFavoritesOnly } from '../utils/containerFavorites'
 import { loadViewState, saveViewState, type StatusFilter } from '../utils/containerViewState'
 import { copyToClipboard } from '../utils/clipboard'
 import { containerPortLinks, isContainerUp } from '../utils/containerPorts'
@@ -229,7 +229,26 @@ export default function ContainersPage() {
   const [schedulingFeatureEnabled, setSchedulingFeatureEnabled] = useState(false)
   const [containerSchedules, setContainerSchedules] = useState<Map<string, ContainerSchedule[]>>(new Map())
   const [statusFilter, setStatusFilter] = useState<StatusFilter>(savedView.statusFilter)
-  const [showFavoritesOnly, setShowFavoritesOnly] = useState(false)
+  // remembered per user; re-read if the user behind the page changes
+  const username = currentUser?.username
+  // The value is held together with the user it was read for, and read again during
+  // render when that user changes, so no frame shows somebody else's choice.
+  const [favoritesOnly, setFavoritesOnly] = useState(() => ({ username, enabled: readFavoritesOnly(username) }))
+  if (favoritesOnly.username !== username) setFavoritesOnly({ username, enabled: readFavoritesOnly(username) })
+  const showFavoritesOnly = favoritesOnly.enabled
+  const setShowFavoritesOnly = useCallback((enabled: boolean) => {
+    setFavoritesOnly({ username, enabled })
+    // with RBAC but no user yet (a session that just expired) there is nobody to remember it for
+    if (!rbacEnabled || username) writeFavoritesOnly(username, enabled)
+  }, [username, rbacEnabled])
+  // another tab changed it
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === favoritesOnlyKey(username)) setFavoritesOnly({ username, enabled: readFavoritesOnly(username) })
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [username])
   const [memoryGuardEnabled, setMemoryGuardEnabled] = useState(false)
   const [memoryStatus, setMemoryStatus] = useState<HostMemoryStatus | null>(null)
   const [dbDeletionEnabled, setDbDeletionEnabled] = useState(false)
@@ -674,6 +693,12 @@ export default function ContainersPage() {
     { key: 'expiring', count: expiringCount, label: t('containers.overview.expiring'), icon: <Schedule color={expiringCount > 0 ? 'warning' : 'disabled'} sx={{ fontSize: 32 }} /> },
   ]
   const favoriteCount = useMemo(() => containers.filter(c => isFavorite(c.names)).length, [containers, isFavorite])
+
+  // "Favorites only" with no favorite left would open the page on an empty table on
+  // every visit, so the switch turns itself off once a loaded list shows there is none.
+  useEffect(() => {
+    if (showFavoritesOnly && !loading && !loadError && favoriteCount === 0) setShowFavoritesOnly(false)
+  }, [showFavoritesOnly, loading, loadError, favoriteCount, setShowFavoritesOnly])
 
   return (
     <>

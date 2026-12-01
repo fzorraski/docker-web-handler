@@ -1,8 +1,8 @@
 // How a person left the containers table (sort and filters), remembered per browser
 // next to the column visibility. The search text is deliberately not kept: a
 // forgotten search makes the list look as if containers had vanished. Nor is
-// "favorites only": favorites belong to a user, this state to the browser, and
-// the next person to log in would start on an empty list.
+// "favorites only": favorites belong to a user and this state to the browser, so
+// that switch is remembered per user in containerFavorites.ts.
 
 export type StatusFilter = 'all' | 'running' | 'stopped' | 'expiring'
 
