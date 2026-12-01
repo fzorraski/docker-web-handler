@@ -79,10 +79,29 @@ describe('useFavoriteContainers', () => {
       getItem: () => null,
       setItem: () => { throw new Error('blocked') },
     })
-    const { result } = renderHook(() => useFavoriteContainers('ana'))
+    // a user of its own: the unsaved list is remembered for the whole visit
+    const { result } = renderHook(() => useFavoriteContainers('no-storage'))
     act(() => result.current.toggleFavorite('api'))
     act(() => result.current.toggleFavorite('web'))
     expect([...result.current.favorites].sort()).toEqual(['api', 'web'])
+
+    // a component that mounts later (the page after a navigation) sees the same
+    // list and does not overwrite it
+    const later = renderHook(() => useFavoriteContainers('no-storage'))
+    expect([...later.result.current.favorites].sort()).toEqual(['api', 'web'])
+    act(() => later.result.current.toggleFavorite('db'))
+    expect([...result.current.favorites].sort()).toEqual(['api', 'db', 'web'])
+  })
+
+  it('keeps two users of the hook in the same tab in sync', () => {
+    const table = renderHook(() => useFavoriteContainers('ana'))
+    const navbar = renderHook(() => useFavoriteContainers('ana'))
+    const other = renderHook(() => useFavoriteContainers('bob'))
+    act(() => table.result.current.toggleFavorite('api'))
+    expect(navbar.result.current.isFavorite('api')).toBe(true)
+    expect(other.result.current.isFavorite('api')).toBe(false)
+    act(() => navbar.result.current.toggleFavorite('api'))
+    expect(table.result.current.isFavorite('api')).toBe(false)
   })
 
   it('keeps a favorite added by another tab when toggling', () => {

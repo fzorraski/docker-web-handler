@@ -17,6 +17,7 @@ import { useThemeMode } from './ThemeModeProvider'
 import { useAuth } from './AuthProvider'
 import { P } from '../utils/permissions'
 import LanguageSwitcher from './LanguageSwitcher'
+import FavoritesQuickAccess from './FavoritesQuickAccess'
 import ChangePasswordDialog from './ChangePasswordDialog'
 import TenantChip from './TenantChip'
 
@@ -146,6 +147,16 @@ export default function Navbar() {
                 {item.label}
               </Button>
             ))}
+            {hasPermission(P.CONTAINERS_VIEW) && (
+              <FavoritesQuickAccess
+                shortcut
+                buttonSx={{
+                  ml: 0.5,
+                  color: isDark ? 'rgba(255,255,255,0.55)' : 'text.secondary',
+                  '&:hover': { color: 'primary.main' },
+                }}
+              />
+            )}
             <LanguageSwitcher />
             <Tooltip title={mode === 'light' ? t('navbar.darkMode') : t('navbar.lightMode')} arrow>
               <IconButton
@@ -239,6 +250,7 @@ export default function Navbar() {
           <Divider sx={{ borderColor: isDark ? 'rgba(255,255,255,0.06)' : undefined }} />
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 2, py: 1 }}>
             <LanguageSwitcher />
+            {hasPermission(P.CONTAINERS_VIEW) && <FavoritesQuickAccess onNavigate={() => setDrawerOpen(false)} />}
             <Tooltip title={mode === 'light' ? t('navbar.darkMode') : t('navbar.lightMode')} arrow>
               <IconButton
                 onClick={toggleMode}

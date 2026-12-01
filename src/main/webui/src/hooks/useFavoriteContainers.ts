@@ -1,34 +1,50 @@
-// The current user's favorite containers, persisted in localStorage and kept in sync across tabs.
-import { useState, useEffect, useCallback, useRef } from 'react'
+// The current user's favorite containers, persisted in localStorage and kept in sync
+// across tabs and across the places that show them in one tab (table, navbar panel).
+import { useState, useEffect, useCallback } from 'react'
 import { favoritesStorageKey, readFavorites, writeFavorites } from '../utils/containerFavorites'
+
+// the browser's own "storage" event never reaches the tab that wrote
+const CHANGE_EVENT = 'containerFavoritesChanged'
+
+// Lists the browser refused to store (private mode, full or blocked storage). They
+// live here for the visit, shared by every user of the hook: one that fell back to
+// the empty storage would otherwise overwrite the stars the others still show.
+const unsaved = new Map<string, Set<string>>()
+
+function currentFavorites(storageKey: string): Set<string> {
+  return new Set(unsaved.get(storageKey) ?? readFavorites(storageKey))
+}
 
 export function useFavoriteContainers(username?: string | null) {
   const storageKey = favoritesStorageKey(username)
-  const [favorites, setFavorites] = useState(() => readFavorites(storageKey))
-  const current = useRef(favorites)
-  const storageWorks = useRef(true)
-  useEffect(() => { current.current = favorites }, [favorites])
+  const [favorites, setFavorites] = useState(() => currentFavorites(storageKey))
 
-  // the user arrives after the first render, and another tab may change the list
+  // the user arrives after the first render, and another tab or component may change the list
   useEffect(() => {
-    setFavorites(readFavorites(storageKey))
+    setFavorites(currentFavorites(storageKey))
     const onStorage = (e: StorageEvent) => {
       // a null key means the whole storage was cleared
-      if (e.key === null || e.key === storageKey) setFavorites(readFavorites(storageKey))
+      if (e.key === null || e.key === storageKey) setFavorites(currentFavorites(storageKey))
+    }
+    const onChange = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === storageKey) setFavorites(currentFavorites(storageKey))
     }
     window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
+    window.addEventListener(CHANGE_EVENT, onChange)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener(CHANGE_EVENT, onChange)
+    }
   }, [storageKey])
 
   const toggleFavorite = useCallback((name: string) => {
-    // start from what is stored, not from this tab's state, so a star added in
-    // another tab is not lost; when storage refuses writes there is nothing
-    // stored to start from, and the stars live in memory for this visit
-    const next = storageWorks.current ? readFavorites(storageKey) : new Set(current.current)
+    // start from what is stored, not from this component's state, so a star added
+    // in another tab is not lost
+    const next = currentFavorites(storageKey)
     if (next.has(name)) next.delete(name); else next.add(name)
-    storageWorks.current = writeFavorites(storageKey, next)
-    current.current = next
+    if (writeFavorites(storageKey, next)) unsaved.delete(storageKey); else unsaved.set(storageKey, next)
     setFavorites(next)
+    window.dispatchEvent(new CustomEvent<string>(CHANGE_EVENT, { detail: storageKey }))
   }, [storageKey])
 
   const isFavorite = useCallback((name: string) => favorites.has(name), [favorites])

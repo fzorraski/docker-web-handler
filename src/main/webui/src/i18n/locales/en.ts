@@ -196,6 +196,11 @@ const en = {
       add: 'Add to favorites',
       remove: 'Remove from favorites',
       showOnly: 'Favorites only',
+      quickAccess: 'Favorite containers',
+      empty: 'No favorites yet. Star a container in the containers table to find it here.',
+      notAvailable: 'Not available',
+      unavailable: 'Container "{{name}}" is not available.',
+      terminalUnavailable: 'The terminal is not available for "{{name}}".',
     },
     bulk: {
       confirmStart: 'Start {{count}} container(s)?',

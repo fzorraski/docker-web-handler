@@ -198,6 +198,11 @@ const ptBR: typeof en = {
       add: 'Adicionar aos favoritos',
       remove: 'Remover dos favoritos',
       showOnly: 'Apenas favoritos',
+      quickAccess: 'Containers favoritos',
+      empty: 'Nenhum favorito ainda. Marque um container com a estrela na tabela de containers para encontrá-lo aqui.',
+      notAvailable: 'Indisponíveis',
+      unavailable: 'O container "{{name}}" não está disponível.',
+      terminalUnavailable: 'O terminal não está disponível para "{{name}}".',
     },
     bulk: {
       confirmStart: 'Iniciar {{count}} container(s)?',

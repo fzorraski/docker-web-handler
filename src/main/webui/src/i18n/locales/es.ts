@@ -198,6 +198,11 @@ const es: typeof en = {
       add: 'Añadir a favoritos',
       remove: 'Quitar de favoritos',
       showOnly: 'Solo favoritos',
+      quickAccess: 'Contenedores favoritos',
+      empty: 'Aún no hay favoritos. Marca un contenedor con la estrella en la tabla de contenedores para encontrarlo aquí.',
+      notAvailable: 'No disponibles',
+      unavailable: 'El contenedor "{{name}}" no está disponible.',
+      terminalUnavailable: 'El terminal no está disponible para "{{name}}".',
     },
     bulk: {
       confirmStart: 'Iniciar {{count}} container(es)?',

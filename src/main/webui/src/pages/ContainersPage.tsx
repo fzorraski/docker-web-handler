@@ -47,9 +47,13 @@ import { useTerminalAuth } from '../hooks/useTerminalAuth'
 import { useActionMenu } from '../hooks/useActionMenu'
 import { useTablePagination } from '../hooks/useTablePagination'
 import { useFavoriteContainers } from '../hooks/useFavoriteContainers'
+import { useCoalescedRefresh } from '../hooks/useCoalescedRefresh'
 import { favoritesFirst } from '../utils/containerFavorites'
 import { loadViewState, saveViewState, type StatusFilter } from '../utils/containerViewState'
 import { copyToClipboard } from '../utils/clipboard'
+import { containerPortLinks, isContainerUp } from '../utils/containerPorts'
+import { readQuickAction, type ContainerQuickAction } from '../utils/containerQuickAction'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   Box,
   Typography,
@@ -194,6 +198,9 @@ export default function ContainersPage() {
   const [filter, setFilter] = useState('')
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
+  const [featuresLoaded, setFeaturesLoaded] = useState(false)
+  const location = useLocation()
+  const navigate = useNavigate()
   const [retrying, setRetrying] = useState(false)
   const [hasRepos, setHasRepos] = useState(false)
   const [dbListingEnabled, setDbListingEnabled] = useState(false)
@@ -261,20 +268,7 @@ export default function ContainersPage() {
   }, [])
 
   // One bulk action elsewhere sends an update per container; they collapse into one fetch.
-  const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const pendingSince = useRef<number | null>(null)
-  const scheduleRefresh = useCallback(() => {
-    const now = Date.now()
-    pendingSince.current ??= now
-    // a steady stream of events must not postpone the refresh for ever: one second at most
-    const wait = Math.max(0, Math.min(250, pendingSince.current + 1000 - now))
-    clearTimeout(refreshTimer.current)
-    refreshTimer.current = setTimeout(() => {
-      pendingSince.current = null
-      loadContainers()
-    }, wait)
-  }, [loadContainers])
-  useEffect(() => () => clearTimeout(refreshTimer.current), [])
+  const { schedule: scheduleRefresh } = useCoalescedRefresh(loadContainers)
 
   const refreshMemoryStatus = useCallback(() => {
     if (!memoryGuardEnabled) return
@@ -297,6 +291,7 @@ export default function ContainersPage() {
   // Every runtime-editable flag on this page, applied on mount, whenever a terminal opens,
   // and when the tab regains focus, so an admin's change in the Settings tab is not stale here.
   const applyFeatures = useCallback((f: FeatureFlags) => {
+    setFeaturesLoaded(true)
     setTerminalFeatureEnabled(f.terminal)
     setTerminalPasswordRequired(f.terminalPasswordRequired)
     setSchedulingPwRequired(f.schedulingPasswordRequired)
@@ -342,6 +337,43 @@ export default function ContainersPage() {
     const gone = !containers.some((c) => c.containerId === menuTargetId)
     if (gone || remoteLockIds.has(menuTargetId) || actions.bulkOperatingIds.has(menuTargetId)) closeActionMenu()
   }, [menuTargetId, containers, remoteLockIds, actions.bulkOperatingIds, closeActionMenu])
+
+  // A terminal or logs request handed over by the navbar's favorites panel. It is
+  // taken out of the history entry the moment it arrives: left there, pressing Back
+  // to this page later would open a terminal nobody asked for.
+  const arrivingAction = readQuickAction(location.state)
+  const [quickAction, setQuickAction] = useState<ContainerQuickAction | null>(null)
+  useEffect(() => {
+    if (!arrivingAction) return
+    setQuickAction(arrivingAction)
+    navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: null })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrivingAction?.type, arrivingAction?.name])
+
+  // Carried out once the list and the feature flags are here. Permissions are checked again.
+  useEffect(() => {
+    if (!quickAction || loading || !featuresLoaded) return
+    setQuickAction(null)
+    // the alert above the table already says the list could not be loaded
+    if (loadError) return
+    const { type, name } = quickAction
+    const c = containers.find((x) => x.names === name)
+    if (!c) {
+      notify(t('containers.favorites.unavailable', { name }), 'warning')
+    } else if (type === 'logs') {
+      if (canViewLogs) dialogs.openLogs(c)
+    } else if (
+      terminalFeatureEnabled && canTerminal && isContainerUp(c.status)
+      // the table offers no terminal on a container in the middle of an operation
+      && !remoteLockIds.has(c.containerId) && !actions.bulkOperatingIds.has(c.containerId)
+    ) {
+      terminal.requestTerminal(c.containerId, c.names, terminalPasswordRequired)
+    } else {
+      notify(t('containers.favorites.terminalUnavailable', { name }), 'warning')
+    }
+    // only the arrival of a request (or of the data it waits for) should run this
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quickAction, loading, featuresLoaded])
 
   useEffect(() => {
     saveViewState({ sortKey, sortDir, statusFilter })
@@ -391,7 +423,7 @@ export default function ContainersPage() {
     toggleSelect(id)
   }
 
-  const isUp = (status: string) => status.includes('Up')
+  const isUp = isContainerUp
   const machineIp = window.location.hostname
 
   const toggleSelect = useCallback((id: string) => {
@@ -466,7 +498,7 @@ export default function ContainersPage() {
     isDumpEnabled().then(setDumpEnabled).catch(() => {})
     getMigratedDatabases().then(setMigratedDatabases).catch(() => setMigratedDatabases([]))
     checkMigrationEnabled().then(setMigrationFeatureEnabled).catch(() => setMigrationFeatureEnabled(false))
-    getFeatures().then(applyFeatures).catch(() => setTerminalFeatureEnabled(false))
+    getFeatures().then(applyFeatures).catch(() => { setTerminalFeatureEnabled(false); setFeaturesLoaded(true) })
     isSchedulingEnabled().then((enabled) => {
       setSchedulingFeatureEnabled(enabled)
       if (enabled) loadContainerSchedules()
@@ -988,6 +1020,7 @@ export default function ContainersPage() {
               {pagination.paginatedData.map((c, index, rows) => {
                 const isBulkOperating = actions.bulkOperatingIds.has(c.containerId) || remoteLockIds.has(c.containerId)
                 const favorite = isFavorite(c.names)
+                const portLinks = containerPortLinks(c, machineIp)
                 // a heavier rule under the last favorite, so the pinned block reads as a group
                 const endsFavorites = favorite && index < rows.length - 1 && !isFavorite(rows[index + 1].names)
                 return (
@@ -1079,16 +1112,16 @@ export default function ContainersPage() {
                   {vis.has('ports') && (
                     <TableCell>
                       <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
-                        {c.ports && c.ports !== '-'
-                          ? c.ports.split(',').filter(p => p.trim()).map((port, i) => (
+                        {portLinks.length > 0
+                          ? portLinks.map(({ port, href }) => (
                               <Chip
-                                key={i}
-                                label={port.trim()}
+                                key={port}
+                                label={port}
                                 size="small"
                                 variant="outlined"
                                 color="primary"
                                 component="a"
-                                href={`http://${machineIp}:${port.trim()}${c.portPaths?.[port.trim()] ?? ''}`}
+                                href={href}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 clickable
@@ -1096,7 +1129,7 @@ export default function ContainersPage() {
                                 deleteIcon={<ContentCopy titleAccess={t('containers.copy.address')} />}
                                 onDelete={(e: React.SyntheticEvent) => {
                                   e.preventDefault()
-                                  copyValue(`${machineIp}:${port.trim()}`)
+                                  copyValue(`${machineIp}:${port}`)
                                 }}
                                 sx={{
                                   fontFamily: "'JetBrains Mono', monospace",
