@@ -18,6 +18,7 @@ public class RuntimeSettings {
     private String terminalImagePathTemplate;
     private Boolean terminalFileAttachmentEnabled;
     private Boolean logAnalyzerEnabled;
+    private Boolean logAnalyzerWildflyRequestPerThread;
     private Integer sessionTimeoutMinutes;
     private Integer auditRetentionDays;
 
@@ -50,6 +51,9 @@ public class RuntimeSettings {
 
     public Boolean getLogAnalyzerEnabled() { return logAnalyzerEnabled; }
     public void setLogAnalyzerEnabled(Boolean logAnalyzerEnabled) { this.logAnalyzerEnabled = logAnalyzerEnabled; }
+
+    public Boolean getLogAnalyzerWildflyRequestPerThread() { return logAnalyzerWildflyRequestPerThread; }
+    public void setLogAnalyzerWildflyRequestPerThread(Boolean logAnalyzerWildflyRequestPerThread) { this.logAnalyzerWildflyRequestPerThread = logAnalyzerWildflyRequestPerThread; }
 
     public Integer getSessionTimeoutMinutes() { return sessionTimeoutMinutes; }
     public void setSessionTimeoutMinutes(Integer sessionTimeoutMinutes) { this.sessionTimeoutMinutes = sessionTimeoutMinutes; }

@@ -25,6 +25,7 @@ public class PgSettingsRepository implements SettingsRepository {
                        terminal_upload_enabled, terminal_upload_max_size_mb, terminal_image_upload_enabled,
                        terminal_image_upload_path, terminal_image_path_template,
                        terminal_file_attachment_enabled, log_analyzer_enabled,
+                       log_analyzer_wildfly_request_per_thread,
                        session_timeout_minutes, audit_retention_days
                 FROM runtime_settings WHERE id = 1
                 """, PgSettingsRepository::map)
@@ -38,8 +39,9 @@ public class PgSettingsRepository implements SettingsRepository {
                     terminal_idle_timeout_minutes, terminal_upload_enabled, terminal_upload_max_size_mb,
                     terminal_image_upload_enabled, terminal_image_upload_path, terminal_image_path_template,
                     terminal_file_attachment_enabled,
-                    log_analyzer_enabled, session_timeout_minutes, audit_retention_days, updated_at)
-                VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    log_analyzer_enabled, log_analyzer_wildfly_request_per_thread,
+                    session_timeout_minutes, audit_retention_days, updated_at)
+                VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (id) DO UPDATE SET
                     terminal_enabled = EXCLUDED.terminal_enabled,
                     terminal_max_sessions = EXCLUDED.terminal_max_sessions,
@@ -51,6 +53,7 @@ public class PgSettingsRepository implements SettingsRepository {
                     terminal_image_path_template = EXCLUDED.terminal_image_path_template,
                     terminal_file_attachment_enabled = EXCLUDED.terminal_file_attachment_enabled,
                     log_analyzer_enabled = EXCLUDED.log_analyzer_enabled,
+                    log_analyzer_wildfly_request_per_thread = EXCLUDED.log_analyzer_wildfly_request_per_thread,
                     session_timeout_minutes = EXCLUDED.session_timeout_minutes,
                     audit_retention_days = EXCLUDED.audit_retention_days,
                     updated_at = EXCLUDED.updated_at
@@ -60,7 +63,7 @@ public class PgSettingsRepository implements SettingsRepository {
                 settings.getTerminalUploadMaxSizeMb(), settings.getTerminalImageUploadEnabled(),
                 settings.getTerminalImageUploadPath(), settings.getTerminalImagePathTemplate(),
                 settings.getTerminalFileAttachmentEnabled(),
-                settings.getLogAnalyzerEnabled(),
+                settings.getLogAnalyzerEnabled(), settings.getLogAnalyzerWildflyRequestPerThread(),
                 settings.getSessionTimeoutMinutes(), settings.getAuditRetentionDays(),
                 Instant.now());
     }
@@ -77,6 +80,8 @@ public class PgSettingsRepository implements SettingsRepository {
         settings.setTerminalImagePathTemplate(rs.getString("terminal_image_path_template"));
         settings.setTerminalFileAttachmentEnabled(rs.getObject("terminal_file_attachment_enabled", Boolean.class));
         settings.setLogAnalyzerEnabled(rs.getObject("log_analyzer_enabled", Boolean.class));
+        settings.setLogAnalyzerWildflyRequestPerThread(
+                rs.getObject("log_analyzer_wildfly_request_per_thread", Boolean.class));
         settings.setSessionTimeoutMinutes(rs.getObject("session_timeout_minutes", Integer.class));
         settings.setAuditRetentionDays(rs.getObject("audit_retention_days", Integer.class));
         return settings;

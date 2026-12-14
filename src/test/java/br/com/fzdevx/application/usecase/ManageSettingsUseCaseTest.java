@@ -44,6 +44,7 @@ class ManageSettingsUseCaseTest {
         setField(service, "terminalImageUploadPathDefault", "/tmp");
         setField(service, "terminalImagePathTemplateDefault", java.util.Optional.of("{path}"));
         setField(service, "logAnalyzerEnabledDefault", false);
+        setField(service, "logAnalyzerWildflyRequestPerThreadDefault", true);
         setField(service, "sessionTimeoutMinutesDefault", 480);
         setField(service, "auditRetentionDaysDefault", 0);
         setField(service, "auditEnabled", true);
@@ -175,6 +176,19 @@ class ManageSettingsUseCaseTest {
     void update_emptyOrNull_throws() {
         assertThrows(InvalidInputException.class, () -> useCase.update(Map.of()));
         assertThrows(InvalidInputException.class, () -> useCase.update(null));
+    }
+
+    @Test
+    void wildflyRequestPerThread_overrideAndReset() {
+        assertTrue(service.isLogAnalyzerWildflyRequestPerThread());
+
+        useCase.update(Map.of("logAnalyzerWildflyRequestPerThread", false));
+        assertFalse(service.isLogAnalyzerWildflyRequestPerThread());
+
+        useCase.reset("logAnalyzerWildflyRequestPerThread");
+        assertTrue(service.isLogAnalyzerWildflyRequestPerThread());
+        assertThrows(InvalidInputException.class,
+                () -> useCase.update(Map.of("logAnalyzerWildflyRequestPerThread", "no")));
     }
 
     @Test

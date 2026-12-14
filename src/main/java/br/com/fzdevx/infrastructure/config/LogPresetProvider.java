@@ -17,6 +17,9 @@ public class LogPresetProvider {
 
     private List<LogPreset> presets;
 
+    @Inject
+    RuntimeSettingsService runtimeSettings;
+
     // ---- WildFly ----
     @Inject @ConfigProperty(name = "log.analyzer.preset.wildfly.log-line-regex",
             defaultValue = "^(?<timestamp>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2},\\d{3})\\s+(?<level>\\w+)\\s+\\[(?<logger>[^\\]]+)\\]\\s+\\((?<thread>[^)]+)\\)\\s+(?<message>.*)$")
@@ -51,9 +54,6 @@ public class LogPresetProvider {
 
     @Inject @ConfigProperty(name = "log.analyzer.preset.wildfly.critical-issue-exclusions")
     Optional<String> wildflyCriticalIssueExclusions;
-
-    @Inject @ConfigProperty(name = "log.analyzer.preset.wildfly.request-per-thread", defaultValue = "true")
-    boolean wildflyRequestPerThread;
 
     // ---- Quarkus ----
     @Inject @ConfigProperty(name = "log.analyzer.preset.quarkus.log-line-regex",
@@ -165,7 +165,7 @@ public class LogPresetProvider {
                         wildflyFailureRegex, splitFields(wildflySensitiveFields),
                         parseCustomFields(wildflyCustomFields.orElse("")),
                         splitFields(wildflyCriticalIssueExclusions.orElse("")),
-                        null, wildflyRequestPerThread),
+                        null, true),
 
                 new LogPreset("Quarkus", quarkusLogLineRegex, quarkusTimestampFormat,
                         quarkusApiCallRegex, quarkusJobStartRegex.orElse(null),
@@ -195,9 +195,16 @@ public class LogPresetProvider {
         );
     }
 
+    /**
+     * The presets as configured, with the WildFly one-request-per-thread rule read on every call
+     * because it can be changed at runtime in the admin Settings tab.
+     */
     public List<LogPreset> allPresets() {
         if (presets == null) buildPresets();
-        return presets;
+        boolean wildflyRequestPerThread = runtimeSettings.isLogAnalyzerWildflyRequestPerThread();
+        return presets.stream()
+                .map(p -> "WildFly".equals(p.name()) ? p.withRequestPerThread(wildflyRequestPerThread) : p)
+                .toList();
     }
 
     public LogPreset byName(String name) {

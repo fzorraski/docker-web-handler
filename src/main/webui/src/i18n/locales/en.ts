@@ -1481,6 +1481,7 @@ const en = {
       terminalImageUploadPath: 'Terminal attachments path for images and files (inside the container)',
       terminalImagePathTemplate: 'Terminal attachment path template ({path} is replaced, e.g. "{path}"; empty = type nothing)',
       logAnalyzerEnabled: 'Log analyzer enabled',
+      logAnalyzerWildflyRequestPerThread: 'WildFly preset: one request per thread (a call left without a Response becomes an orphan when its endpoint starts again on the thread)',
       sessionTimeoutMinutes: 'Session timeout (minutes)',
       auditRetentionDays: 'Audit log retention (days, 0 = keep forever)',
     },

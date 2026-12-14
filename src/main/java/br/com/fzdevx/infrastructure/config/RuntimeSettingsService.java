@@ -68,6 +68,9 @@ public class RuntimeSettingsService {
     @ConfigProperty(name = "log.analyzer.enabled", defaultValue = "false")
     boolean logAnalyzerEnabledDefault;
 
+    @ConfigProperty(name = "log.analyzer.preset.wildfly.request-per-thread", defaultValue = "true")
+    boolean logAnalyzerWildflyRequestPerThreadDefault;
+
     @ConfigProperty(name = "app.auth.session-timeout-minutes", defaultValue = "480")
     int sessionTimeoutMinutesDefault;
 
@@ -168,6 +171,15 @@ public class RuntimeSettingsService {
         return override != null ? override : logAnalyzerEnabledDefault;
     }
 
+    /**
+     * WildFly preset pairing rule: a worker thread serves one request at a time, so the same
+     * endpoint starting again on a thread closes the call still open on it as an orphan.
+     */
+    public boolean isLogAnalyzerWildflyRequestPerThread() {
+        Boolean override = overrides().getLogAnalyzerWildflyRequestPerThread();
+        return override != null ? override : logAnalyzerWildflyRequestPerThreadDefault;
+    }
+
     public int getSessionTimeoutMinutes() {
         Integer override = overrides().getSessionTimeoutMinutes();
         return override != null ? override : sessionTimeoutMinutesDefault;
@@ -222,6 +234,9 @@ public class RuntimeSettingsService {
         settings.add(entry("logAnalyzerEnabled", "boolean", isLogAnalyzerEnabled(),
                 logAnalyzerEnabledDefault, overrides.getLogAnalyzerEnabled() != null,
                 CATEGORY_LOG_ANALYZER, null));
+        settings.add(entry("logAnalyzerWildflyRequestPerThread", "boolean", isLogAnalyzerWildflyRequestPerThread(),
+                logAnalyzerWildflyRequestPerThreadDefault, overrides.getLogAnalyzerWildflyRequestPerThread() != null,
+                CATEGORY_LOG_ANALYZER, "logAnalyzerEnabled"));
         settings.add(entry("sessionTimeoutMinutes", "integer", getSessionTimeoutMinutes(),
                 sessionTimeoutMinutesDefault, overrides.getSessionTimeoutMinutes() != null,
                 CATEGORY_SESSION, null));

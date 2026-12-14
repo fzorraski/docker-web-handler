@@ -1483,6 +1483,7 @@ const es: typeof en = {
       terminalImageUploadPath: 'Ruta de los adjuntos del terminal, imágenes y archivos (dentro del container)',
       terminalImagePathTemplate: 'Plantilla de la ruta del adjunto en el terminal ({path} se reemplaza, p. ej. "{path}"; vacío = no escribir nada)',
       logAnalyzerEnabled: 'Analizador de logs habilitado',
+      logAnalyzerWildflyRequestPerThread: 'Preset WildFly: una solicitud por hilo (una llamada sin Response pasa a huérfana cuando el endpoint empieza de nuevo en el hilo)',
       sessionTimeoutMinutes: 'Tiempo de expiración de sesión (minutos)',
       auditRetentionDays: 'Retención del log de auditoría (días, 0 = conservar siempre)',
     },

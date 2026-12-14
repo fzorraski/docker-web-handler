@@ -413,7 +413,7 @@ graph TD
     P --> X[Image path template]
   end
   subgraph "Log analyzer"
-    L[Log analyzer enabled]
+    L[Log analyzer enabled] --> W[WildFly preset: one request per thread]
   end
   subgraph Sessions
     O[Session timeout]

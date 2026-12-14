@@ -1483,6 +1483,7 @@ const ptBR: typeof en = {
       terminalImageUploadPath: 'Caminho dos anexos do terminal, imagens e arquivos (dentro do container)',
       terminalImagePathTemplate: 'Modelo do caminho do anexo no terminal ({path} é substituído, ex.: "{path}"; vazio = não digitar nada)',
       logAnalyzerEnabled: 'Analisador de logs habilitado',
+      logAnalyzerWildflyRequestPerThread: 'Preset WildFly: uma requisição por thread (chamada sem Response vira órfã quando o endpoint começa de novo na thread)',
       sessionTimeoutMinutes: 'Tempo de expiração da sessão (minutos)',
       auditRetentionDays: 'Retenção do log de auditoria (dias, 0 = manter para sempre)',
     },

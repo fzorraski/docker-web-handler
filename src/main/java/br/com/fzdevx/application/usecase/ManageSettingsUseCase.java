@@ -75,6 +75,8 @@ public class ManageSettingsUseCase {
             case "terminalImagePathTemplate" -> settings.setTerminalImagePathTemplate(asPathTemplate(key, value));
             case "terminalFileAttachmentEnabled" -> settings.setTerminalFileAttachmentEnabled(asBoolean(key, value));
             case "logAnalyzerEnabled" -> settings.setLogAnalyzerEnabled(asBoolean(key, value));
+            case "logAnalyzerWildflyRequestPerThread" ->
+                    settings.setLogAnalyzerWildflyRequestPerThread(asBoolean(key, value));
             case "sessionTimeoutMinutes" -> settings.setSessionTimeoutMinutes(asInteger(key, value));
             // 0 = keep audit entries forever
             case "auditRetentionDays" -> settings.setAuditRetentionDays(asInteger(key, value, 0));

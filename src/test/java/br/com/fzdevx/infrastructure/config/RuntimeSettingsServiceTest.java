@@ -45,6 +45,7 @@ class RuntimeSettingsServiceTest {
         service.terminalFileAttachmentEnabledDefault = false;
         service.terminalFileAttachmentMaxSizeMbDefault = 25;
         service.logAnalyzerEnabledDefault = false;
+        service.logAnalyzerWildflyRequestPerThreadDefault = true;
         service.sessionTimeoutMinutesDefault = 480;
         service.auditRetentionDaysDefault = 0;
         service.auditEnabled = true;
@@ -135,7 +136,7 @@ class RuntimeSettingsServiceTest {
 
         List<Map<String, Object>> described = service.describe();
 
-        assertEquals(12, described.size());
+        assertEquals(13, described.size());
         Map<String, Object> maxSessions = described.stream()
                 .filter(e -> "terminalMaxSessions".equals(e.get("key")))
                 .findFirst().orElseThrow();
@@ -169,6 +170,7 @@ class RuntimeSettingsServiceTest {
         expectedParent.put("terminalImageUploadPath", "terminalEnabled");
         expectedParent.put("terminalImagePathTemplate", "terminalEnabled");
         expectedParent.put("logAnalyzerEnabled", null);
+        expectedParent.put("logAnalyzerWildflyRequestPerThread", "logAnalyzerEnabled");
         expectedParent.put("sessionTimeoutMinutes", null);
         expectedParent.put("auditRetentionDays", null);
         assertEquals(expectedParent.keySet(), byKey.keySet());
@@ -184,6 +186,7 @@ class RuntimeSettingsServiceTest {
                 Map.entry("terminalImageUploadPath", "terminal"),
                 Map.entry("terminalImagePathTemplate", "terminal"),
                 Map.entry("logAnalyzerEnabled", "logAnalyzer"),
+                Map.entry("logAnalyzerWildflyRequestPerThread", "logAnalyzer"),
                 Map.entry("sessionTimeoutMinutes", "session"),
                 Map.entry("auditRetentionDays", "audit"));
 
@@ -205,7 +208,7 @@ class RuntimeSettingsServiceTest {
 
         List<Map<String, Object>> described = service.describe();
 
-        assertEquals(12, described.size());
+        assertEquals(13, described.size());
         described.forEach(e -> {
             Object gate = e.get("disabledByProperty");
             if ("auditRetentionDays".equals(e.get("key"))) assertEquals("audit.enabled", gate);
