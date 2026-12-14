@@ -360,6 +360,10 @@ public class LogFileParser implements LogAnalysisPort {
             }
 
             if (line.message() == null) continue;
+            // A line the log-line regex rejected (stack trace, multi-line dump) carries no thread or
+            // timestamp: it can never form a pair, would only show up as an orphan without either,
+            // and must not close a call under requestPerThread.
+            if (line.thread() == null && line.timestamp() == null) continue;
             Matcher m = apiCallPattern.matcher(line.message());
             if (!m.matches()) continue;
 
@@ -374,13 +378,25 @@ public class LogFileParser implements LogAnalysisPort {
                         endpoint, correlationId, thread,
                         line.timestamp(), payload, line.lineNumber(), line.sourceFile()
                 );
-                if (correlationId != null && !correlationId.isBlank()) {
-                    String key = thread + "|" + endpoint + "|" + correlationId;
-                    pendingByCorrelation.computeIfAbsent(key, _ -> new ArrayDeque<>()).add(pending);
-                } else {
-                    String key = thread + "|" + endpoint;
-                    pendingByThreadEndpoint.computeIfAbsent(key, _ -> new ArrayDeque<>()).add(pending);
+                Deque<PendingRequest> queue = correlationId != null && !correlationId.isBlank()
+                        ? pendingByCorrelation.computeIfAbsent(
+                                thread + "|" + endpoint + "|" + correlationId, _ -> new ArrayDeque<>())
+                        : pendingByThreadEndpoint.computeIfAbsent(thread + "|" + endpoint, _ -> new ArrayDeque<>());
+                // Thread-per-request presets: a thread serves one request at a time, so the same endpoint
+                // starting again on it proves the earlier call ended without a Response (typically an
+                // exception). Left pending, it would pair with a later, unrelated Response. Scoped to the
+                // endpoint because a call may legitimately log a second, nested Request under another key,
+                // and to the file because two servers analyzed together reuse the same thread names.
+                if (preset.requestPerThread()) {
+                    for (var it = queue.iterator(); it.hasNext(); ) {
+                        PendingRequest stale = it.next();
+                        if (!Objects.equals(stale.sourceFile, pending.sourceFile)) continue;
+                        orphans.add(new OrphanRequest(stale.endpoint, stale.thread, stale.timestamp,
+                                redactPayload(stale.payload, redactionPatterns), stale.lineNumber, stale.sourceFile));
+                        it.remove();
+                    }
                 }
+                queue.add(pending);
             } else if ("Response".equals(direction)) {
                 PendingRequest matched = null;
 

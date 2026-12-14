@@ -27,7 +27,7 @@ public class LogPresetProvider {
     String wildflyTimestampFormat;
 
     @Inject @ConfigProperty(name = "log.analyzer.preset.wildfly.api-call-regex",
-            defaultValue = "^(?<endpoint>\\w+(?:WS|Resource)/\\w+)(?:\\s+(?<correlationId>\\d+))?\\s+(?<direction>Request|Response)\\s+=\\s+(?<payload>.*)$")
+            defaultValue = "^(?:[^{\"=]*?\\W)??(?<endpoint>\\w+(?:WS|Resource)/\\w+)(?:\\s+(?<correlationId>\\d+))?\\s+(?<direction>Request|Response)\\s+=\\s+(?<payload>.*)$")
     String wildflyApiCallRegex;
 
     @Inject @ConfigProperty(name = "log.analyzer.preset.wildfly.job-start-regex",
@@ -51,6 +51,9 @@ public class LogPresetProvider {
 
     @Inject @ConfigProperty(name = "log.analyzer.preset.wildfly.critical-issue-exclusions")
     Optional<String> wildflyCriticalIssueExclusions;
+
+    @Inject @ConfigProperty(name = "log.analyzer.preset.wildfly.request-per-thread", defaultValue = "true")
+    boolean wildflyRequestPerThread;
 
     // ---- Quarkus ----
     @Inject @ConfigProperty(name = "log.analyzer.preset.quarkus.log-line-regex",
@@ -162,7 +165,7 @@ public class LogPresetProvider {
                         wildflyFailureRegex, splitFields(wildflySensitiveFields),
                         parseCustomFields(wildflyCustomFields.orElse("")),
                         splitFields(wildflyCriticalIssueExclusions.orElse("")),
-                        null),
+                        null, wildflyRequestPerThread),
 
                 new LogPreset("Quarkus", quarkusLogLineRegex, quarkusTimestampFormat,
                         quarkusApiCallRegex, quarkusJobStartRegex.orElse(null),

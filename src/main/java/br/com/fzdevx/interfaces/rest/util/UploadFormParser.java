@@ -74,7 +74,12 @@ public final class UploadFormParser {
                 customCriticalIssueExclusions != null && !customCriticalIssueExclusions.isBlank()
                         ? Arrays.asList(customCriticalIssueExclusions.split(","))
                         : basePreset.criticalIssueExclusions(),
-                nonBlankOrDefault(customUpstreamDurationField, basePreset.upstreamDurationField())
+                nonBlankOrDefault(customUpstreamDurationField, basePreset.upstreamDurationField()),
+                // The one-request-per-thread rule belongs to the preset's own log format; regexes
+                // replaced for this upload may describe threads that interleave open requests.
+                basePreset.requestPerThread()
+                        && keepsPresetValue(customApiCallRegex, basePreset.apiCallRegex())
+                        && keepsPresetValue(customLogLineRegex, basePreset.logLineRegex())
         );
 
         if (preset.logLineRegex() == null || preset.logLineRegex().isBlank()) {
@@ -213,6 +218,10 @@ public final class UploadFormParser {
         for (java.nio.file.Path d : tempDirs) {
             try { Files.deleteIfExists(d); } catch (Exception ignored) { }
         }
+    }
+
+    static boolean keepsPresetValue(String value, String presetValue) {
+        return value == null || value.isBlank() || value.equals(presetValue);
     }
 
     static String nonBlankOrDefault(String value, String defaultValue) {

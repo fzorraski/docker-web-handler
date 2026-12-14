@@ -13,8 +13,18 @@ public record LogPreset(
         List<String> sensitiveFieldNames,
         List<CustomField> customFields,
         List<String> criticalIssueExclusions,
-        String upstreamDurationField
+        String upstreamDurationField,
+        boolean requestPerThread
 ) {
+
+    /** Preset whose threads may interleave several open requests (the default pairing). */
+    public LogPreset(String name, String logLineRegex, String timestampFormat, String apiCallRegex,
+                     String jobStartRegex, String jobEndRegex, String failureRegex,
+                     List<String> sensitiveFieldNames, List<CustomField> customFields,
+                     List<String> criticalIssueExclusions, String upstreamDurationField) {
+        this(name, logLineRegex, timestampFormat, apiCallRegex, jobStartRegex, jobEndRegex, failureRegex,
+                sensitiveFieldNames, customFields, criticalIssueExclusions, upstreamDurationField, false);
+    }
 
     public record CustomField(
             String name,
@@ -26,14 +36,15 @@ public record LogPreset(
             "WildFly",
             "^(?<timestamp>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2},\\d{3})\\s+(?<level>\\w+)\\s+\\[(?<logger>[^\\]]+)\\]\\s+\\((?<thread>[^)]+)\\)\\s+(?<message>.*)$",
             "yyyy-MM-dd HH:mm:ss,SSS",
-            "^(?<endpoint>\\w+(?:WS|Resource)/\\w+)(?:\\s+(?<correlationId>\\d+))?\\s+(?<direction>Request|Response)\\s+=\\s+(?<payload>.*)$",
+            "^(?:[^{\"=]*?\\W)??(?<endpoint>\\w+(?:WS|Resource)/\\w+)(?:\\s+(?<correlationId>\\d+))?\\s+(?<direction>Request|Response)\\s+=\\s+(?<payload>.*)$",
             "^Job \\[(?<jobName>.+?)\\] vai ser disparado pelo trigger \\[(?<trigger>.+?)\\]",
             "^Job \\[(?<jobName>.+?)\\] (?:executou em .+ and reports|execucao falhou com o erro): (?<result>.+)$",
             "ORDEM (?<entityId>ORDER \\d+) FALHA AO INICIAR (?<reason>\\w+):",
             List.of("token", "senha", "password", "secret", "authorization"),
             List.of(),
             List.of(),
-            null
+            null,
+            true
     );
 
     public static final LogPreset QUARKUS = new LogPreset(
@@ -91,6 +102,12 @@ public record LogPreset(
             List.of(),
             null
     );
+
+    public LogPreset withRequestPerThread(boolean value) {
+        return value == requestPerThread ? this : new LogPreset(name, logLineRegex, timestampFormat, apiCallRegex,
+                jobStartRegex, jobEndRegex, failureRegex, sensitiveFieldNames, customFields,
+                criticalIssueExclusions, upstreamDurationField, value);
+    }
 
     public static List<LogPreset> allPresets() {
         return List.of(WILDFLY, QUARKUS, SPRING_BOOT, NGINX, CUSTOM);

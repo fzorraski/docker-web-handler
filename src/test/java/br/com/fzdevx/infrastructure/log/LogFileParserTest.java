@@ -1347,6 +1347,96 @@ class LogFileParserTest {
 
     // ---- Helpers ----
 
+    // ---- WildFly: stdout noise before the endpoint, and requests that end in an exception ----
+
+    @Test
+    void wildfly_apiCallWithStdoutPrefix_isStillPaired() throws IOException {
+        Path file = writeLog(
+                "2026-12-14 11:35:19,420 INFO  [stdout] (task-1) OrderWS/verifyUnitLoad Request = {}",
+                "2026-12-14 11:35:19,531 INFO  [stdout] (task-1) V26384 2.0000; V26383 4.0000; OrderWS/verifyUnitLoad Response = \"1\"",
+                "2026-12-14 11:45:49,541 INFO  [stdout] (task-1) -----------------------------------------------------OrderWS/verifyUnitLoad Request = {}",
+                "2026-12-14 11:45:49,693 INFO  [stdout] (task-1) OrderWS/verifyUnitLoad Response = \"1\""
+        );
+
+        LogAnalysis result = parser.analyze(List.of(file), List.of("test.log"), LogPreset.WILDFLY, 1000, AnalysisOptions.all());
+
+        assertEquals(2, result.getApiCalls().size());
+        assertEquals(111, result.getApiCalls().get(0).durationMs());
+        assertEquals(152, result.getApiCalls().get(1).durationMs());
+        assertEquals("OrderWS/verifyUnitLoad", result.getApiCalls().get(0).endpoint());
+        assertTrue(result.getOrphanRequests().isEmpty());
+    }
+
+    @Test
+    void wildfly_requestWithoutResponse_isOrphanedByNextRequestToSameEndpoint() throws IOException {
+        Path file = writeLog(
+                "2026-12-14 11:57:11,602 INFO  [stdout] (task-1) OrderWS/attQuantColetada Request = {\"n\":1}",
+                "2026-12-14 11:57:12,094 ERROR [io.undertow.request] (task-1) UT005023: Exception handling request to /ws/order/attQuantColetada/",
+                "2026-12-14 11:57:15,523 INFO  [stdout] (task-1) OrderWS/attQuantColetada Request = {\"n\":2}",
+                "2026-12-14 11:57:16,173 INFO  [stdout] (task-1) OrderWS/attQuantColetada Response = \"1\"",
+                "2026-12-14 12:15:27,750 INFO  [stdout] (task-1) OrderWS/attQuantColetada Response = \"1\""
+        );
+
+        LogAnalysis result = parser.analyze(List.of(file), List.of("test.log"), LogPreset.WILDFLY, 1000, AnalysisOptions.all());
+
+        assertEquals(1, result.getApiCalls().size());
+        assertEquals(650, result.getApiCalls().getFirst().durationMs());
+        assertEquals(1, result.getOrphanRequests().size());
+        assertEquals("OrderWS/attQuantColetada", result.getOrphanRequests().getFirst().endpoint());
+        assertEquals(1, result.getOrphanRequests().getFirst().lineNumber());
+    }
+
+    @Test
+    void wildfly_endpointQuotedInsideAPayload_isNotTakenForACall() throws IOException {
+        Path file = writeLog(
+                "2026-12-14 11:57:11,000 INFO  [stdout] (task-1) OrderWS/a Request = {}",
+                "2026-12-14 11:57:11,200 INFO  [stdout] (task-1) OrderWS/a Response = {\"error\":\"falha em StockWS/reserve Request = {x}\"}",
+                "2026-12-14 11:57:12,000 INFO  [stdout] (task-1) Falha: resposta = StockWS/reserve Request = {x}"
+        );
+
+        LogAnalysis result = parser.analyze(List.of(file), List.of("test.log"), LogPreset.WILDFLY, 1000, AnalysisOptions.all());
+
+        assertEquals(1, result.getApiCalls().size());
+        assertEquals("OrderWS/a", result.getApiCalls().getFirst().endpoint());
+        assertEquals(200, result.getApiCalls().getFirst().durationMs());
+        assertTrue(result.getOrphanRequests().isEmpty());
+    }
+
+    @Test
+    void wildfly_sameThreadNameInTwoFiles_doesNotOrphanTheOtherFilesRequest() throws IOException {
+        Path a = writeLog(tempDir.resolve("node-a.log"),
+                "2026-12-14 10:00:00,000 INFO  [stdout] (task-1) OrderWS/x Request = {}",
+                "2026-12-14 10:00:00,200 INFO  [stdout] (task-1) OrderWS/x Response = {}");
+        Path b = writeLog(tempDir.resolve("node-b.log"),
+                "2026-12-14 10:00:00,050 INFO  [stdout] (task-1) OrderWS/x Request = {}",
+                "2026-12-14 10:00:00,300 INFO  [stdout] (task-1) OrderWS/x Response = {}");
+
+        LogAnalysis result = parser.analyze(List.of(a, b), List.of("node-a.log", "node-b.log"),
+                LogPreset.WILDFLY, 1000, AnalysisOptions.all());
+
+        assertEquals(2, result.getApiCalls().size());
+        assertTrue(result.getOrphanRequests().isEmpty());
+    }
+
+    @Test
+    void presetWithoutRequestPerThread_keepsSeveralOpenRequestsToTheSameEndpoint() throws IOException {
+        Path file = writeLog(
+                "2026-12-14 11:57:11,000 INFO  [stdout] (task-1) OrderWS/a Request = {}",
+                "2026-12-14 11:57:11,100 INFO  [stdout] (task-1) OrderWS/a Request = {}",
+                "2026-12-14 11:57:11,300 INFO  [stdout] (task-1) OrderWS/a Response = {}",
+                "2026-12-14 11:57:11,500 INFO  [stdout] (task-1) OrderWS/a Response = {}"
+        );
+        LogPreset w = LogPreset.WILDFLY;
+        LogPreset interleaved = new LogPreset(w.name(), w.logLineRegex(), w.timestampFormat(), w.apiCallRegex(),
+                w.jobStartRegex(), w.jobEndRegex(), w.failureRegex(), w.sensitiveFieldNames(), w.customFields(),
+                w.criticalIssueExclusions(), w.upstreamDurationField());
+
+        LogAnalysis result = parser.analyze(List.of(file), List.of("test.log"), interleaved, 1000, AnalysisOptions.all());
+
+        assertEquals(2, result.getApiCalls().size());
+        assertTrue(result.getOrphanRequests().isEmpty());
+    }
+
     private Path writeLog(String... lines) throws IOException {
         return writeLog(tempDir.resolve("test-" + System.nanoTime() + ".log"), lines);
     }
