@@ -19,6 +19,8 @@ public class RuntimeSettings {
     private Boolean terminalFileAttachmentEnabled;
     private Boolean logAnalyzerEnabled;
     private Boolean logAnalyzerWildflyRequestPerThread;
+    private String protectedImages;
+    private String hiddenImages;
     private Integer sessionTimeoutMinutes;
     private Integer auditRetentionDays;
 
@@ -54,6 +56,14 @@ public class RuntimeSettings {
 
     public Boolean getLogAnalyzerWildflyRequestPerThread() { return logAnalyzerWildflyRequestPerThread; }
     public void setLogAnalyzerWildflyRequestPerThread(Boolean logAnalyzerWildflyRequestPerThread) { this.logAnalyzerWildflyRequestPerThread = logAnalyzerWildflyRequestPerThread; }
+
+    /** Comma-separated image names; empty (not null) means "no image". */
+    public String getProtectedImages() { return protectedImages; }
+    public void setProtectedImages(String protectedImages) { this.protectedImages = protectedImages; }
+
+    /** Comma-separated image names; empty (not null) means "no image". */
+    public String getHiddenImages() { return hiddenImages; }
+    public void setHiddenImages(String hiddenImages) { this.hiddenImages = hiddenImages; }
 
     public Integer getSessionTimeoutMinutes() { return sessionTimeoutMinutes; }
     public void setSessionTimeoutMinutes(Integer sessionTimeoutMinutes) { this.sessionTimeoutMinutes = sessionTimeoutMinutes; }

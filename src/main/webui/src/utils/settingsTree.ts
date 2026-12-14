@@ -4,7 +4,7 @@ import type { RuntimeSetting } from '../services/settingsService'
  * Fixed display order for the Settings tab. Unknown categories from a newer
  * backend are appended after these, and rows without a category land in OTHER.
  */
-export const SETTING_CATEGORIES = ['terminal', 'logAnalyzer', 'session', 'audit'] as const
+export const SETTING_CATEGORIES = ['containers', 'terminal', 'logAnalyzer', 'session', 'audit'] as const
 export const OTHER_CATEGORY = 'other'
 
 export interface SettingRow {

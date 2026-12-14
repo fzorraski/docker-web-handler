@@ -1464,10 +1464,11 @@ const ptBR: typeof en = {
 
   settings: {
     description: 'As configurações em tempo de execução sobrepõem o application.properties e são aplicadas imediatamente, sem reiniciar. As sobrescritas ficam no banco da aplicação (runtime_settings).',
-    categories: { terminal: 'Terminal de containers', logAnalyzer: 'Analisador de logs', session: 'Sessões', audit: 'Trilha de auditoria', other: 'Outros' },
+    categories: { containers: 'Containers', terminal: 'Terminal de containers', logAnalyzer: 'Analisador de logs', session: 'Sessões', audit: 'Trilha de auditoria', other: 'Outros' },
     inactiveUntil: 'Inativo até que "{{parent}}" seja habilitado.',
     inactiveProperty: 'Inativo: requer {{property}}=true no application.properties (somente com reinício, não editável aqui).',
     default: 'Padrão: {{value}}',
+    noImages: '(nenhuma)',
     overridden: 'Sobrescrito',
     resetToDefault: 'Restaurar padrão',
     saved: 'Configuração salva.',
@@ -1482,6 +1483,8 @@ const ptBR: typeof en = {
       terminalFileAttachmentEnabled: 'Anexos de arquivo no terminal (colar/arrastar/anexar qualquer arquivo) habilitados',
       terminalImageUploadPath: 'Caminho dos anexos do terminal, imagens e arquivos (dentro do container)',
       terminalImagePathTemplate: 'Modelo do caminho do anexo no terminal ({path} é substituído, ex.: "{path}"; vazio = não digitar nada)',
+      protectedImages: 'Imagens protegidas: seus containers não podem ser parados nem removidos (separadas por vírgula, ex.: postgres,myorg/app:1.0; vazio = nenhuma)',
+      hiddenImages: 'Imagens ocultas: seus containers e imagens ficam invisíveis na interface, e também protegidos (separadas por vírgula; vazio = nenhuma)',
       logAnalyzerEnabled: 'Analisador de logs habilitado',
       logAnalyzerWildflyRequestPerThread: 'Preset WildFly: uma requisição por thread (chamada sem Response vira órfã quando o endpoint começa de novo na thread)',
       sessionTimeoutMinutes: 'Tempo de expiração da sessão (minutos)',

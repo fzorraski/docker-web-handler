@@ -14,6 +14,15 @@ const CONTAINER_PATH_KEYS = new Set(['terminalImageUploadPath'])
 /** String settings that must keep the {path} placeholder. */
 const PATH_TEMPLATE_KEYS = new Set(['terminalImagePathTemplate'])
 
+/** Comma-separated image names; an empty value is valid and means "no image". */
+const IMAGE_LIST_KEYS = new Set(['protectedImages', 'hiddenImages'])
+
+/** Mirrors InputValidator.validateImageList: up to 100 names of image-reference characters; blank entries are ignored. */
+export function isImageList(value: string): boolean {
+  const entries = value.split(',').map((e) => e.trim()).filter((e) => e !== '')
+  return entries.length <= 100 && entries.every((e) => /^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$/.test(e))
+}
+
 /** Mirrors InputValidator.validateContainerPath: absolute, not the root, no '..', safe characters, at most 4096 chars. */
 export function isContainerPath(value: string): boolean {
   const v = value.trim()
@@ -102,7 +111,9 @@ export default function SettingsTab() {
                 ? isContainerPath(draftValue)
                 : PATH_TEMPLATE_KEYS.has(s.key)
                   ? (draftValue.trim() === '' || draftValue.includes('{path}')) && draftValue.length <= 200
-                  : draftValue.trim().length > 0)
+                  : IMAGE_LIST_KEYS.has(s.key)
+                    ? isImageList(draftValue)
+                    : draftValue.trim().length > 0)
             : /^\d+$/.test(draftValue) && Number(draftValue) >= 0
           // templates keep their spaces on purpose (e.g. "{path}" followed by a word)
           const parsedDraft = s.type === 'string'
@@ -125,7 +136,7 @@ export default function SettingsTab() {
                     {t(`settings.keys.${s.key}` as never)}
                   </Typography>
                   <Typography variant="caption" color="text.secondary" display="block">
-                    {t('settings.default', { value: String(s.defaultValue) })}
+                    {t('settings.default', { value: String(s.defaultValue) === '' && IMAGE_LIST_KEYS.has(s.key) ? t('settings.noImages') : String(s.defaultValue) })}
                   </Typography>
                   {reason && (
                     <Typography id={noteId} variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25 }}>

@@ -1464,10 +1464,11 @@ const es: typeof en = {
 
   settings: {
     description: 'La configuración en tiempo de ejecución anula application.properties y se aplica inmediatamente, sin reiniciar. Las sobrescrituras se guardan en la base de datos de la aplicación (runtime_settings).',
-    categories: { terminal: 'Terminal de contenedores', logAnalyzer: 'Analizador de logs', session: 'Sesiones', audit: 'Registro de auditoría', other: 'Otros' },
+    categories: { containers: 'Contenedores', terminal: 'Terminal de contenedores', logAnalyzer: 'Analizador de logs', session: 'Sesiones', audit: 'Registro de auditoría', other: 'Otros' },
     inactiveUntil: 'Inactivo hasta que "{{parent}}" esté habilitado.',
     inactiveProperty: 'Inactivo: requiere {{property}}=true en application.properties (solo con reinicio, no editable aquí).',
     default: 'Predeterminado: {{value}}',
+    noImages: '(ninguna)',
     overridden: 'Anulado',
     resetToDefault: 'Restablecer al predeterminado',
     saved: 'Configuración guardada.',
@@ -1482,6 +1483,8 @@ const es: typeof en = {
       terminalFileAttachmentEnabled: 'Adjuntos de archivo en el terminal (pegar/arrastrar/adjuntar cualquier archivo) habilitados',
       terminalImageUploadPath: 'Ruta de los adjuntos del terminal, imágenes y archivos (dentro del container)',
       terminalImagePathTemplate: 'Plantilla de la ruta del adjunto en el terminal ({path} se reemplaza, p. ej. "{path}"; vacío = no escribir nada)',
+      protectedImages: 'Imágenes protegidas: sus contenedores no se pueden detener ni eliminar (separadas por comas, p. ej. postgres,myorg/app:1.0; vacío = ninguna)',
+      hiddenImages: 'Imágenes ocultas: sus contenedores e imágenes son invisibles en la interfaz, y también protegidos (separadas por comas; vacío = ninguna)',
       logAnalyzerEnabled: 'Analizador de logs habilitado',
       logAnalyzerWildflyRequestPerThread: 'Preset WildFly: una solicitud por hilo (una llamada sin Response pasa a huérfana cuando el endpoint empieza de nuevo en el hilo)',
       sessionTimeoutMinutes: 'Tiempo de expiración de sesión (minutos)',

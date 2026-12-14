@@ -312,6 +312,31 @@ public final class InputValidator {
      * otherwise it must carry the {@code {path}} placeholder, stay short, and hold no control
      * characters, because it is sent to a shell verbatim.
      */
+    private static final Pattern IMAGE_LIST_ENTRY_PATTERN = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$");
+    private static final int IMAGE_LIST_MAX_ENTRIES = 100;
+
+    /**
+     * A comma-separated list of image names as used by {@code protected.images} and
+     * {@code hidden.images} (e.g. {@code postgres:17-alpine,myorg/app}). Blank is valid: no image.
+     */
+    public static Optional<String> validateImageList(String list) {
+        if (list == null) {
+            return Optional.of("Image list is required.");
+        }
+        int count = 0;
+        for (String raw : list.split(",")) {
+            String entry = raw.trim();
+            if (entry.isEmpty()) continue;
+            if (++count > IMAGE_LIST_MAX_ENTRIES) {
+                return Optional.of("Image list exceeds the maximum of " + IMAGE_LIST_MAX_ENTRIES + " entries.");
+            }
+            if (!IMAGE_LIST_ENTRY_PATTERN.matcher(entry).matches()) {
+                return Optional.of("Invalid image name: '" + entry + "'.");
+            }
+        }
+        return Optional.empty();
+    }
+
     public static Optional<String> validateImagePathTemplate(String template) {
         if (template == null) {
             return Optional.of("Template is required.");

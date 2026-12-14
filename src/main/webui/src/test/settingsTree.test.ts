@@ -67,10 +67,10 @@ describe('buildSettingGroups', () => {
   it('appends unknown categories after the known ones and before other', () => {
     const groups = buildSettingGroups([
       s('z', undefined, null, 1),
-      s('future', 'containers', null, true),
+      s('future', 'networks', null, true),
       s('audit1', 'audit', null, 1),
     ])
-    expect(groups.map((g) => g.category)).toEqual(['audit', 'containers', 'other'])
+    expect(groups.map((g) => g.category)).toEqual(['audit', 'networks', 'other'])
   })
 
   it('terminates on cyclic dependsOn and still shows every row once', () => {

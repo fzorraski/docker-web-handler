@@ -179,6 +179,27 @@ class ManageSettingsUseCaseTest {
     }
 
     @Test
+    void imageLists_overrideReplacesPropertyList_andEmptyMeansNone() throws Exception {
+        setField(service, "protectedImagesDefault", java.util.Optional.of(java.util.List.of("postgres")));
+        setField(service, "hiddenImagesDefault", java.util.Optional.empty());
+        assertEquals(java.util.List.of("postgres"), service.getProtectedImages());
+        assertTrue(service.getHiddenImages().isEmpty());
+
+        useCase.update(Map.of("protectedImages", " nginx , myorg/app:1.0,,nginx ", "hiddenImages", "postgres:17-alpine"));
+        assertEquals(java.util.List.of("nginx", "myorg/app:1.0"), service.getProtectedImages());
+        assertEquals(java.util.List.of("postgres:17-alpine"), service.getHiddenImages());
+
+        useCase.update(Map.of("protectedImages", ""));
+        assertTrue(service.getProtectedImages().isEmpty());
+
+        useCase.reset("protectedImages");
+        assertEquals(java.util.List.of("postgres"), service.getProtectedImages());
+
+        assertThrows(InvalidInputException.class, () -> useCase.update(Map.of("hiddenImages", "bad image;rm")));
+        assertThrows(InvalidInputException.class, () -> useCase.update(Map.of("hiddenImages", true)));
+    }
+
+    @Test
     void wildflyRequestPerThread_overrideAndReset() {
         assertTrue(service.isLogAnalyzerWildflyRequestPerThread());
 

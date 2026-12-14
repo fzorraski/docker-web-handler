@@ -405,6 +405,10 @@ The tab groups settings by category and nests each setting under the flag it dep
 
 ```mermaid
 graph TD
+  subgraph Containers
+    PI[Protected images]
+    HI[Hidden images]
+  end
   subgraph Terminal
     T[Container terminal enabled] --> S[Max concurrent sessions]
     T --> I[Idle timeout]
@@ -424,6 +428,8 @@ graph TD
 ```
 
 A setting whose parent flag is off is shown dimmed with a note naming that flag. It stays editable, so an admin can prepare values before enabling the parent. Image attachments depend on the terminal, not on the generic file upload. Audit retention depends on `audit.enabled`, which is a restart-only property; while it is `false` the row is shown as inactive with a note pointing to `application.properties`.
+
+**Protected images** and **Hidden images** take the same comma-separated syntax as `protected.images` and `hidden.images`. The value saved here replaces the property list entirely (it is not merged), and saving an empty value means "no image", which also switches off a list set in `application.properties`. Hidden images stay implicitly protected. Clearing the hidden list makes infrastructure containers (such as the application's own PostgreSQL) visible and manageable again, so change it with care.
 
 Each row is served by `GET /api/settings` with its `category`, the key it `dependsOn` (null for roots), and `disabledByProperty` (the gating property while it is off, otherwise null), so the UI never hard-codes the tree.
 

@@ -1462,10 +1462,11 @@ const en = {
 
   settings: {
     description: 'Runtime settings override application.properties and apply immediately, without a restart. Overrides are stored in the application database (runtime_settings).',
-    categories: { terminal: 'Container terminal', logAnalyzer: 'Log analyzer', session: 'Sessions', audit: 'Audit trail', other: 'Other' },
+    categories: { containers: 'Containers', terminal: 'Container terminal', logAnalyzer: 'Log analyzer', session: 'Sessions', audit: 'Audit trail', other: 'Other' },
     inactiveUntil: 'Inactive until "{{parent}}" is enabled.',
     inactiveProperty: 'Inactive: requires {{property}}=true in application.properties (restart-only, cannot be changed here).',
     default: 'Default: {{value}}',
+    noImages: '(none)',
     overridden: 'Overridden',
     resetToDefault: 'Reset to default',
     saved: 'Setting saved.',
@@ -1480,6 +1481,8 @@ const en = {
       terminalFileAttachmentEnabled: 'Terminal file attachments (paste/drop/attach any file) enabled',
       terminalImageUploadPath: 'Terminal attachments path for images and files (inside the container)',
       terminalImagePathTemplate: 'Terminal attachment path template ({path} is replaced, e.g. "{path}"; empty = type nothing)',
+      protectedImages: 'Protected images: their containers cannot be stopped or removed (comma-separated, e.g. postgres,myorg/app:1.0; empty = none)',
+      hiddenImages: 'Hidden images: their containers and images are invisible in the UI, and protected too (comma-separated; empty = none)',
       logAnalyzerEnabled: 'Log analyzer enabled',
       logAnalyzerWildflyRequestPerThread: 'WildFly preset: one request per thread (a call left without a Response becomes an orphan when its endpoint starts again on the thread)',
       sessionTimeoutMinutes: 'Session timeout (minutes)',

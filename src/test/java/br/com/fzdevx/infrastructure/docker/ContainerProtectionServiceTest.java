@@ -215,4 +215,27 @@ class ContainerProtectionServiceTest {
 
         assertFalse(service.isProtectedContainer("abcdef1234"));
     }
+
+    // ---- runtime override (admin Settings tab) wins over the property list ----
+
+    @Test
+    void runtimeSettings_replaceThePropertyLists() {
+        br.com.fzdevx.domain.model.RuntimeSettings overrides = new br.com.fzdevx.domain.model.RuntimeSettings();
+        overrides.setProtectedImages("redis");
+        overrides.setHiddenImages("");
+        br.com.fzdevx.infrastructure.config.RuntimeSettingsService runtime =
+                new br.com.fzdevx.infrastructure.config.RuntimeSettingsService() {
+                    @Override public java.util.List<String> getProtectedImages() { return java.util.List.of(overrides.getProtectedImages()); }
+                    @Override public java.util.List<String> getHiddenImages() { return java.util.List.of(); }
+                };
+        service.protectedImages = Optional.of(java.util.List.of("nginx"));
+        visibilityService.hiddenImages = Optional.of(java.util.List.of("postgres"));
+        service.runtimeSettings = runtime;
+        visibilityService.runtimeSettings = runtime;
+
+        assertTrue(service.isProtectedImage("redis:7"));
+        assertFalse(service.isProtectedImage("nginx:1.27"));
+        assertFalse(visibilityService.isEnabled());
+        assertFalse(service.isProtectedImage("postgres:17"));
+    }
 }

@@ -71,6 +71,12 @@ public class RuntimeSettingsService {
     @ConfigProperty(name = "log.analyzer.preset.wildfly.request-per-thread", defaultValue = "true")
     boolean logAnalyzerWildflyRequestPerThreadDefault;
 
+    @ConfigProperty(name = "protected.images")
+    Optional<List<String>> protectedImagesDefault;
+
+    @ConfigProperty(name = "hidden.images")
+    Optional<List<String>> hiddenImagesDefault;
+
     @ConfigProperty(name = "app.auth.session-timeout-minutes", defaultValue = "480")
     int sessionTimeoutMinutesDefault;
 
@@ -82,12 +88,18 @@ public class RuntimeSettingsService {
     boolean auditEnabled;
 
     static final String CATEGORY_TERMINAL = "terminal";
+    static final String CATEGORY_CONTAINERS = "containers";
     static final String CATEGORY_LOG_ANALYZER = "logAnalyzer";
     static final String CATEGORY_SESSION = "session";
     static final String CATEGORY_AUDIT = "audit";
     static final String AUDIT_ENABLED_PROPERTY = "audit.enabled";
 
     private volatile RuntimeSettings cached;
+
+    /** The image lists parsed from one overrides snapshot; rebuilt when the snapshot changes. */
+    private record ImageLists(RuntimeSettings source, List<String> protectedImages, List<String> hiddenImages) {}
+
+    private volatile ImageLists imageLists;
 
     public boolean isTerminalEnabled() {
         Boolean override = overrides().getTerminalEnabled();
@@ -180,6 +192,55 @@ public class RuntimeSettingsService {
         return override != null ? override : logAnalyzerWildflyRequestPerThreadDefault;
     }
 
+    /**
+     * Images whose containers cannot be stopped or removed ({@code protected.images}). A runtime
+     * override replaces the property list entirely; an empty override protects nothing.
+     */
+    public List<String> getProtectedImages() {
+        return imageLists().protectedImages();
+    }
+
+    /** Images whose containers are hidden from the UI ({@code hidden.images}); same override rule. */
+    public List<String> getHiddenImages() {
+        return imageLists().hiddenImages();
+    }
+
+    /**
+     * Checked on every container of every listing, so the split is done once per settings change.
+     * Listings, stop/remove, expiration and schedules all pass through here: when the settings
+     * store cannot be read, the last lists known (or the property lists) keep them working.
+     */
+    private ImageLists imageLists() {
+        ImageLists lists = imageLists;
+        RuntimeSettings overrides;
+        try {
+            overrides = overrides();
+        } catch (RuntimeException e) {
+            Log.warnf("Runtime settings unreadable, keeping the %s protected/hidden image lists: %s",
+                    lists != null ? "last known" : "application.properties", e.getMessage());
+            return lists != null ? lists : new ImageLists(null,
+                    imageList(null, protectedImagesDefault), imageList(null, hiddenImagesDefault));
+        }
+        if (lists == null || lists.source() != overrides) {
+            lists = new ImageLists(overrides,
+                    imageList(overrides.getProtectedImages(), protectedImagesDefault),
+                    imageList(overrides.getHiddenImages(), hiddenImagesDefault));
+            imageLists = lists;
+        }
+        return lists;
+    }
+
+    private static List<String> imageList(String override, Optional<List<String>> propertyDefault) {
+        List<String> raw = override != null
+                ? List.of(override.split(","))
+                : propertyDefault == null ? List.of() : propertyDefault.orElse(List.of());
+        return raw.stream().filter(s -> s != null && !s.isBlank()).map(String::trim).toList();
+    }
+
+    private static String joined(Optional<List<String>> propertyDefault) {
+        return String.join(",", imageList(null, propertyDefault));
+    }
+
     public int getSessionTimeoutMinutes() {
         Integer override = overrides().getSessionTimeoutMinutes();
         return override != null ? override : sessionTimeoutMinutesDefault;
@@ -231,6 +292,12 @@ public class RuntimeSettingsService {
         settings.add(entry("terminalImagePathTemplate", "string", getTerminalImagePathTemplate(),
                 defaultImagePathTemplate(), overrides.getTerminalImagePathTemplate() != null,
                 CATEGORY_TERMINAL, "terminalEnabled"));
+        settings.add(entry("protectedImages", "string", String.join(",", getProtectedImages()),
+                joined(protectedImagesDefault), overrides.getProtectedImages() != null,
+                CATEGORY_CONTAINERS, null));
+        settings.add(entry("hiddenImages", "string", String.join(",", getHiddenImages()),
+                joined(hiddenImagesDefault), overrides.getHiddenImages() != null,
+                CATEGORY_CONTAINERS, null));
         settings.add(entry("logAnalyzerEnabled", "boolean", isLogAnalyzerEnabled(),
                 logAnalyzerEnabledDefault, overrides.getLogAnalyzerEnabled() != null,
                 CATEGORY_LOG_ANALYZER, null));

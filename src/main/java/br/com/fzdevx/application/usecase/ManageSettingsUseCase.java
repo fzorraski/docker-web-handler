@@ -41,12 +41,14 @@ public class ManageSettingsUseCase {
             throw new InvalidInputException("No settings provided.");
         }
         RuntimeSettings settings = settingsRepository.get();
+        String imageListsBefore = imageListsSnapshot(changes.keySet());
         for (Map.Entry<String, Object> change : changes.entrySet()) {
             apply(settings, change.getKey(), change.getValue());
         }
         settingsRepository.save(settings);
         runtimeSettingsService.invalidate();
-        auditLogger.log("SETTINGS_UPDATE", String.join(",", changes.keySet()), null);
+        auditLogger.log("SETTINGS_UPDATE", String.join(",", changes.keySet()),
+                imageListsChange(imageListsBefore, changes.keySet()));
         if (changes.containsKey("auditRetentionDays")) {
             auditRetentionService.cleanupNow();
         }
@@ -56,11 +58,33 @@ public class ManageSettingsUseCase {
     /** Removes an override so the application.properties default applies again. */
     public synchronized List<Map<String, Object>> reset(String key) {
         RuntimeSettings settings = settingsRepository.get();
+        String imageListsBefore = imageListsSnapshot(List.of(key));
         apply(settings, key, null);
         settingsRepository.save(settings);
         runtimeSettingsService.invalidate();
-        auditLogger.log("SETTINGS_RESET", key, null);
+        auditLogger.log("SETTINGS_RESET", key, imageListsChange(imageListsBefore, List.of(key)));
         return runtimeSettingsService.describe();
+    }
+
+    /**
+     * The effective protected/hidden image lists, when one of them is among the keys being
+     * changed; null otherwise. Unlike a toggle, a list change cannot be read back from the key
+     * name alone, and clearing one exposes infrastructure containers.
+     */
+    private String imageListsSnapshot(java.util.Collection<String> keys) {
+        StringBuilder out = new StringBuilder();
+        if (keys.contains("protectedImages")) {
+            out.append("protectedImages=[").append(String.join(",", runtimeSettingsService.getProtectedImages())).append(']');
+        }
+        if (keys.contains("hiddenImages")) {
+            if (!out.isEmpty()) out.append(' ');
+            out.append("hiddenImages=[").append(String.join(",", runtimeSettingsService.getHiddenImages())).append(']');
+        }
+        return out.isEmpty() ? null : out.toString();
+    }
+
+    private String imageListsChange(String before, java.util.Collection<String> keys) {
+        return before == null ? null : before + " -> " + imageListsSnapshot(keys);
     }
 
     private void apply(RuntimeSettings settings, String key, Object value) {
@@ -77,6 +101,8 @@ public class ManageSettingsUseCase {
             case "logAnalyzerEnabled" -> settings.setLogAnalyzerEnabled(asBoolean(key, value));
             case "logAnalyzerWildflyRequestPerThread" ->
                     settings.setLogAnalyzerWildflyRequestPerThread(asBoolean(key, value));
+            case "protectedImages" -> settings.setProtectedImages(asImageList(key, value));
+            case "hiddenImages" -> settings.setHiddenImages(asImageList(key, value));
             case "sessionTimeoutMinutes" -> settings.setSessionTimeoutMinutes(asInteger(key, value));
             // 0 = keep audit entries forever
             case "auditRetentionDays" -> settings.setAuditRetentionDays(asInteger(key, value, 0));
@@ -106,6 +132,23 @@ public class ManageSettingsUseCase {
                 throw new InvalidInputException("Setting '" + key + "': " + error);
             });
             return text;
+        }
+        throw new InvalidInputException("Setting '" + key + "' expects a text value.");
+    }
+
+    /**
+     * Comma-separated image names, stored trimmed and without duplicates. An empty value is
+     * allowed and means "no image", overriding a list set in application.properties.
+     */
+    private String asImageList(String key, Object value) {
+        if (value == null) return null;
+        if (value instanceof String text) {
+            InputValidator.validateImageList(text).ifPresent(error -> {
+                throw new InvalidInputException("Setting '" + key + "': " + error);
+            });
+            return java.util.Arrays.stream(text.split(","))
+                    .map(String::trim).filter(entry -> !entry.isEmpty()).distinct()
+                    .collect(java.util.stream.Collectors.joining(","));
         }
         throw new InvalidInputException("Setting '" + key + "' expects a text value.");
     }

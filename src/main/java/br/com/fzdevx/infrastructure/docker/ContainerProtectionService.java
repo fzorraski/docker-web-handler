@@ -1,6 +1,7 @@
 package br.com.fzdevx.infrastructure.docker;
 
 import br.com.fzdevx.domain.shared.ImageMatcher;
+import br.com.fzdevx.infrastructure.config.RuntimeSettingsService;
 import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.model.Container;
 import io.quarkus.logging.Log;
@@ -13,7 +14,7 @@ import java.util.Optional;
 
 /**
  * Marks containers as "protected" based on a configurable list of image names
- * ({@code protected.images}). A protected container cannot be stopped, removed,
+ * ({@code protected.images}, or its runtime override). A protected container cannot be stopped, removed,
  * or deleted — neither manually (UI / CI API) nor automatically (expiration /
  * schedules).
  *
@@ -37,9 +38,17 @@ public class ContainerProtectionService {
     @ConfigProperty(name = "protected.images")
     Optional<List<String>> protectedImages;
 
+    /** Carries the runtime override of the list (admin Settings tab); absent in plain unit tests. */
+    @Inject
+    RuntimeSettingsService runtimeSettings;
+
+    private List<String> entries() {
+        return runtimeSettings != null ? runtimeSettings.getProtectedImages() : protectedImages.orElse(List.of());
+    }
+
     /** Whether any protected image is configured. */
     public boolean isEnabled() {
-        return ImageMatcher.hasEntries(protectedImages.orElse(null)) || visibilityService.isEnabled();
+        return ImageMatcher.hasEntries(entries()) || visibilityService.isEnabled();
     }
 
     /**
@@ -52,7 +61,7 @@ public class ContainerProtectionService {
         if (image == null || image.isBlank()) {
             return false;
         }
-        return ImageMatcher.matches(protectedImages.orElse(List.of()), image)
+        return ImageMatcher.matches(entries(), image)
                 || visibilityService.isHiddenImage(image);
     }
 
