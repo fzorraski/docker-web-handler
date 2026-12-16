@@ -151,6 +151,7 @@ const DENSE_CHIP_SX = {
 
 import { DAY_MARKS } from '../utils/constants'
 import { fileAttachmentProps } from '../utils/terminalAttachments'
+import { pageContainerSx } from '../utils/pageLayout'
 
 /** A copy icon that only shows while its row is hovered (see the row's `.row-copy` rules). */
 function CopyButton({ label, onClick }: { label: string; onClick: () => void }) {
@@ -714,8 +715,8 @@ export default function ContainersPage() {
     <>
       <HeroBanner linkTo="/images" linkLabel={t('hero.exploreImages')} />
 
-      <Box sx={{ maxWidth: { xs: '95%', md: '90%', lg: '85%' }, mx: 'auto', mt: 5, mb: 4 }}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+      <Box sx={{ ...pageContainerSx, mt: { xs: 3, md: 5 }, mb: 4 }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 3 }}>
           <Typography variant="h4" fontWeight="bold">{t('containers.title')}</Typography>
           {hasRepos && canRun && (
             <Button

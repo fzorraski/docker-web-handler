@@ -67,6 +67,7 @@ const sortImageValue = (img: DockerImage, key: string) => {
 }
 
 import { DAY_MARKS } from '../utils/constants'
+import { pageContainerSx } from '../utils/pageLayout'
 
 export default function ImagesPage() {
   const { theadBg, theadColor, theadSortSx } = useTableHeaderTheme()
@@ -174,7 +175,7 @@ export default function ImagesPage() {
     <>
       <HeroBanner linkTo="/" linkLabel={t('hero.exploreContainers')} />
 
-      <Box sx={{ maxWidth: { xs: '95%', md: '90%', lg: '85%' }, mx: 'auto', mt: 5, mb: 4 }}>
+      <Box sx={{ ...pageContainerSx, mt: { xs: 3, md: 5 }, mb: 4 }}>
         <Typography variant="h4" fontWeight="bold" sx={{ mb: 3 }}>
           {t('images.title')}
         </Typography>

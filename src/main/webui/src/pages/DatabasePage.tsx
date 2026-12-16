@@ -74,6 +74,7 @@ import {
   TablePagination,
 } from '@mui/material'
 import { Search, Delete, CloudUpload, Download, Restore, Timer, Storage, InsertDriveFile, CameraAlt, InfoOutlined, HelpOutline, CleaningServices, Warning, Edit, Close, Dns, Share, Code } from '@mui/icons-material'
+import { pageContainerSx } from '../utils/pageLayout'
 
 type PendingDelete =
   | { kind: 'dump'; dump: DatabaseDump }
@@ -461,7 +462,7 @@ export default function DatabasePage() {
     <>
       <HeroBanner linkTo="/" linkLabel={t('hero.exploreContainers')} />
 
-      <Box sx={{ maxWidth: { xs: '95%', md: '90%', lg: '85%' }, mx: 'auto', mt: 5, mb: 4 }}>
+      <Box sx={{ ...pageContainerSx, mt: { xs: 3, md: 5 }, mb: 4 }}>
         <Typography variant="h4" fontWeight="bold" sx={{ mb: 1 }}>
           {t('database.title')}
         </Typography>

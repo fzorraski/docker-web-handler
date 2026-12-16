@@ -130,9 +130,9 @@ export function JobsTab({ analysisId, onJumpToLine }: { analysisId: string; onJu
               <TableRow key={`${job.startLineNumber}-${job.sourceFile}`} hover>
                 <TableCell><Typography variant="body2" fontFamily="'JetBrains Mono', monospace" fontSize="0.8rem">{job.jobName}</Typography></TableCell>
                 <TableCell><Typography variant="body2" fontSize="0.8rem">{job.triggerName ?? '-'}</Typography></TableCell>
-                <TableCell><Typography variant="body2" fontSize="0.8rem">{job.thread}</Typography></TableCell>
-                <TableCell><Typography variant="body2" fontSize="0.8rem">{job.startTimestamp?.replace('T', ' ')}</Typography></TableCell>
-                <TableCell><Typography variant="body2" fontSize="0.8rem">{job.endTimestamp?.replace('T', ' ')}</Typography></TableCell>
+                <TableCell><Typography variant="body2" fontSize="0.8rem" noWrap>{job.thread}</Typography></TableCell>
+                <TableCell><Typography variant="body2" fontSize="0.8rem" noWrap>{job.startTimestamp?.replace('T', ' ')}</Typography></TableCell>
+                <TableCell><Typography variant="body2" fontSize="0.8rem" noWrap>{job.endTimestamp?.replace('T', ' ')}</Typography></TableCell>
                 <TableCell><Chip size="small" label={formatDuration(job.durationMs)} color={job.durationMs >= 10000 ? 'warning' : 'default'} /></TableCell>
                 <TableCell><Typography variant="body2" fontSize="0.8rem" color={job.result && job.result !== 'null' ? 'error.main' : 'text.secondary'}>{job.result}</Typography></TableCell>
                 {onJumpToLine && <TableCell>{lineLink(job.startLineNumber)}</TableCell>}

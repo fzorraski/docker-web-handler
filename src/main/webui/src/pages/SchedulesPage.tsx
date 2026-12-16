@@ -31,6 +31,7 @@ import {
 import { getContainers, getFeatures } from '../services/containerService'
 import { cronToHuman } from '../utils/cronFormat'
 import type { ContainerSchedule, DockerContainer } from '../types'
+import { pageContainerSx } from '../utils/pageLayout'
 
 type PendingDelete =
   | { kind: 'single'; id: string; name: string }
@@ -274,8 +275,8 @@ export default function SchedulesPage() {
     <>
       <HeroBanner linkTo="/" linkLabel={t('hero.exploreContainers')} />
 
-      <Box sx={{ maxWidth: { xs: '95%', md: '90%', lg: '85%' }, mx: 'auto', mt: 5, mb: 4 }}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+      <Box sx={{ ...pageContainerSx, mt: { xs: 3, md: 5 }, mb: 4 }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 3 }}>
           <Typography variant="h4" fontWeight="bold">{t('schedules.title')}</Typography>
           {canManageSchedules && (
             <Button

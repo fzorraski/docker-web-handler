@@ -19,6 +19,7 @@ import UsersTab from '../components/admin/UsersTab'
 import RolesTab from '../components/admin/RolesTab'
 import TenantsTab from '../components/admin/TenantsTab'
 import { type AdminActor, canActOnRole } from '../components/admin/adminTableUtils'
+import { pageContainerSx } from '../utils/pageLayout'
 
 const SettingsTab = lazy(() => import('../components/admin/SettingsTab'))
 const AuditTab = lazy(() => import('../components/admin/AuditTab'))
@@ -149,7 +150,7 @@ export default function AdminPage() {
     <>
       <HeroBanner linkTo="/" linkLabel={t('hero.exploreContainers')} />
 
-      <Box sx={{ maxWidth: { xs: '95%', md: '90%', lg: '85%' }, mx: 'auto', mt: 5, mb: 4 }}>
+      <Box sx={{ ...pageContainerSx, mt: { xs: 3, md: 5 }, mb: 4 }}>
         <Typography variant="h4" fontWeight="bold" sx={{ mb: 3 }}>{t('admin.title')}</Typography>
 
         {/* string values: two tabs are conditional, numeric indices would shift */}

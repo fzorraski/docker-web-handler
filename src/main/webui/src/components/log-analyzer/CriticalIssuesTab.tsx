@@ -13,6 +13,7 @@ import { useTableHeaderTheme } from '../../hooks/useTableHeaderTheme'
 import { formatBytes } from '../../utils/format'
 import { LineLink } from './LineLink'
 import { truncatedTooltipProps } from './tooltipStyles'
+import { ellipsisSx, fluidCellSx, noWrapRowSx } from './tableCellStyles'
 import type { CriticalIssueSummary, BurstCategorySummary, BurstMeta, CriticalIssue } from '../../services/logAnalyzerService'
 import * as logService from '../../services/logAnalyzerService'
 
@@ -358,7 +359,7 @@ export function CriticalIssuesTab({ analysisId, onJumpToLine }: { analysisId: st
                                         </TableHead>
                                         <TableBody>
                                           {burstIssues.map((issue, iIdx) => (
-                                            <TableRow key={iIdx} hover>
+                                            <TableRow key={iIdx} hover sx={noWrapRowSx}>
                                               <TableCell>
                                                 <Typography variant="body2" fontFamily="'JetBrains Mono', monospace" fontSize="0.8rem">
                                                   {issue.pattern}
@@ -378,15 +379,10 @@ export function CriticalIssuesTab({ analysisId, onJumpToLine }: { analysisId: st
                                                   </Typography>
                                                 )}
                                               </TableCell>
-                                              <TableCell>
+                                              <TableCell sx={fluidCellSx}>
                                                 <Tooltip title={issue.message} arrow enterDelay={300}
                                                   slotProps={truncatedTooltipProps}>
-                                                  <Typography variant="body2" fontSize="0.8rem" sx={{
-                                                    maxWidth: 400,
-                                                    overflow: 'hidden',
-                                                    textOverflow: 'ellipsis',
-                                                    whiteSpace: 'nowrap',
-                                                  }}>
+                                                  <Typography variant="body2" fontSize="0.8rem" sx={ellipsisSx}>
                                                     {issue.message}
                                                   </Typography>
                                                 </Tooltip>
@@ -525,7 +521,7 @@ export function CriticalIssuesTab({ analysisId, onJumpToLine }: { analysisId: st
 
                   return (
                     <Fragment key={globalIdx}>
-                      <TableRow hover sx={{ cursor: 'pointer' }} onClick={() => {
+                      <TableRow hover sx={{ cursor: 'pointer', ...noWrapRowSx }} onClick={() => {
                         setExpandedIdx(isExpanded ? null : globalIdx)
                       }}>
                         <TableCell>
@@ -553,15 +549,10 @@ export function CriticalIssuesTab({ analysisId, onJumpToLine }: { analysisId: st
                             </Typography>
                           )}
                         </TableCell>
-                        <TableCell>
+                        <TableCell sx={fluidCellSx}>
                           <Tooltip title={issue.message} arrow enterDelay={300}
                             slotProps={truncatedTooltipProps}>
-                            <Typography variant="body2" fontSize="0.8rem" sx={{
-                              maxWidth: 400,
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}>
+                            <Typography variant="body2" fontSize="0.8rem" sx={ellipsisSx}>
                               {issue.message}
                             </Typography>
                           </Tooltip>

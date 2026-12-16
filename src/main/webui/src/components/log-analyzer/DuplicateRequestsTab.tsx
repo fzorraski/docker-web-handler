@@ -18,6 +18,7 @@ import { tryFormatJson } from '../../utils/jsonUtils'
 import { copyToClipboard } from '../../utils/clipboard'
 import type { DuplicateDetectionResponse, DuplicateGroup } from '../../services/logAnalyzerService'
 import * as logService from '../../services/logAnalyzerService'
+import { ellipsisSx, fluidCellSx } from './tableCellStyles'
 
 type State = 'idle' | 'loading' | 'loaded' | 'error'
 
@@ -458,9 +459,9 @@ function GroupRow({ group, globalIdx, expanded, onToggle, onJumpToLine, headSx }
           </IconButton>
         </TableCell>
         <TableCell>
-          <Typography variant="body2" fontWeight={500}>{group.endpoint}</Typography>
+          <Typography variant="body2" fontWeight={500} noWrap>{group.endpoint}</Typography>
         </TableCell>
-        <TableCell>
+        <TableCell sx={fluidCellSx}>
           <Tooltip
             title={
               <Box sx={{ maxWidth: 500, maxHeight: 300, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-all', fontFamily: "'JetBrains Mono', monospace", fontSize: '0.75rem' }}>
@@ -475,13 +476,7 @@ function GroupRow({ group, globalIdx, expanded, onToggle, onJumpToLine, headSx }
               variant="body2"
               fontFamily="'JetBrains Mono', monospace"
               fontSize="0.75rem"
-              sx={{
-                maxWidth: 350,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-                cursor: 'help',
-              }}
+              sx={{ ...ellipsisSx, cursor: 'help' }}
             >
               {group.payloadPreview}
             </Typography>

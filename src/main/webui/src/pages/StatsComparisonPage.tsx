@@ -12,6 +12,7 @@ import { formatDuration } from '../utils/formatDuration'
 import fetchWithAuth from '../services/fetchWithAuth'
 import type { AnalysisSummary, EndpointStats, StatsExport } from '../services/logAnalyzerService'
 import * as logService from '../services/logAnalyzerService'
+import { pageContainerSx } from '../utils/pageLayout'
 
 interface ComparisonRow {
   endpoint: string
@@ -221,7 +222,7 @@ export default function StatsComparisonPage() {
   const hasData = exportA && exportB && rows.length > 0
 
   return (
-    <Box sx={{ maxWidth: 1600, mx: 'auto', p: 3 }}>
+    <Box sx={{ ...pageContainerSx, py: { xs: 1.5, sm: 2, md: 3 } }}>
       <Typography variant="h4" fontWeight={700} mb={3}>
         {t('logAnalyzer.compare.title')}
       </Typography>

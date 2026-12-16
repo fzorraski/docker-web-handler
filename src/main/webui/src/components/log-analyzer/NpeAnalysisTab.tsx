@@ -13,6 +13,7 @@ import { useTableHeaderTheme } from '../../hooks/useTableHeaderTheme'
 import { formatBytes } from '../../utils/format'
 import { LineLink } from './LineLink'
 import { truncatedTooltipProps } from './tooltipStyles'
+import { ellipsisSx } from './tableCellStyles'
 import type { NpeLocationSummary } from '../../services/logAnalyzerService'
 import * as logService from '../../services/logAnalyzerService'
 
@@ -178,7 +179,7 @@ export function NpeAnalysisTab({ analysisId, onJumpToLine }: { analysisId: strin
                                           )}
                                           <Tooltip title={occ.message} arrow enterDelay={300}
                                             slotProps={truncatedTooltipProps}>
-                                            <Typography variant="body2" fontSize="0.75rem" sx={{ ml: occ.messageTruncated ? 0 : 1, maxWidth: 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                            <Typography variant="body2" fontSize="0.75rem" sx={{ ml: occ.messageTruncated ? 0 : 1, flex: '1 1 240px', minWidth: 0, ...ellipsisSx }}>
                                               {occ.message}
                                             </Typography>
                                           </Tooltip>
