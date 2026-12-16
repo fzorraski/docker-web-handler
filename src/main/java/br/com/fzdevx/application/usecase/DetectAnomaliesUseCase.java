@@ -12,11 +12,13 @@ import br.com.fzdevx.domain.model.*;
 import br.com.fzdevx.domain.model.anomaly.*;
 import br.com.fzdevx.domain.shared.CorrelationDetector;
 import br.com.fzdevx.domain.shared.MetricExtractor;
+import br.com.fzdevx.domain.shared.ScreenMetricSignals;
 import br.com.fzdevx.domain.shared.TimeBucketAggregator;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
 import java.util.*;
+import java.util.stream.Stream;
 
 @ApplicationScoped
 public class DetectAnomaliesUseCase {
@@ -39,8 +41,10 @@ public class DetectAnomaliesUseCase {
         String signalTypeName = signalType.name();
 
         // Extract signals
-        List<Signal> signals = signalExtractor.extract(analysis.getAllLines(), signalType,
-                analysis.getApiCalls(), analysis.getJobExecutions(), analysis.getOrphanRequests());
+        List<Signal> signals = ScreenMetricSignals.handles(signalType)
+                ? ScreenMetricSignals.extract(signalType, analysis.getScreenMetrics())
+                : signalExtractor.extract(analysis.getAllLines(), signalType,
+                        analysis.getApiCalls(), analysis.getJobExecutions(), analysis.getOrphanRequests());
 
         if (analysis.getTimeRangeStart() == null || analysis.getTimeRangeEnd() == null) {
             return new AnomalyDetectionResponse(
@@ -73,9 +77,11 @@ public class DetectAnomaliesUseCase {
         // Correlation detection (extract all signal types and detect)
         List<CorrelatedAnomaly> correlations = List.of();
         if (!anomalies.isEmpty()) {
-            Map<SignalType, List<Signal>> allSignals = signalExtractor.extractAll(
+            Map<SignalType, List<Signal>> allSignals = new EnumMap<>(SignalType.class);
+            allSignals.putAll(signalExtractor.extractAll(
                     analysis.getAllLines(), analysis.getApiCalls(),
-                    analysis.getJobExecutions(), analysis.getOrphanRequests());
+                    analysis.getJobExecutions(), analysis.getOrphanRequests()));
+            allSignals.putAll(ScreenMetricSignals.extractAll(analysis.getScreenMetrics()));
             Map<String, List<AnomalyResult>> allAnomaliesByType = new LinkedHashMap<>();
             allAnomaliesByType.put(signalTypeName, anomalies);
 
@@ -111,7 +117,8 @@ public class DetectAnomaliesUseCase {
         List<SignalType> types = signalExtractor.detectAvailableTypes(
                 analysis.getAllLines(), analysis.getApiCalls(),
                 analysis.getJobExecutions(), analysis.getOrphanRequests());
-        return types.stream().map(SignalType::name).toList();
+        return Stream.concat(types.stream(), ScreenMetricSignals.availableTypes(analysis.getScreenMetrics()).stream())
+                .map(SignalType::name).toList();
     }
 
     private long computeP95FromBuckets(List<BucketStats> buckets, String metric) {

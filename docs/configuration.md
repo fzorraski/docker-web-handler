@@ -518,6 +518,8 @@ Protects authentication endpoints against brute-force attacks. Applied to: login
 | `log.analyzer.slow-threshold-ms` | API call slow threshold (ms) | `1000` |
 | `log.analyzer.container-tail` | Lines fetched for container analysis | `10000` |
 | `log.analyzer.default-preset` | Default parsing preset | `WILDFLY` |
+| `log.analyzer.screen-metrics.marker` | Prefix of the single-line web-client metric events (Screen Metrics tab) | `WMS2_METRIC` |
+| `log.analyzer.screen-metrics.max-events` | Screen metric events kept per analysis (`0` = no limit) | `15000` |
 | `log.analyzer.parallel-threads` | Threads for parallel analysis (`auto` = CPU cores - 2) | `auto` |
 | `log.analyzer.max-stored-lines` | Max raw log lines kept in memory for browsing (0 = unlimited) | `500000` |
 | `log.analyzer.payload-truncate-threshold` | Max payload size (chars) in API call responses; full content available via download | `102400` |

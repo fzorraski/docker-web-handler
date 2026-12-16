@@ -52,6 +52,18 @@ public class LogFileParser implements LogAnalysisPort {
     @ConfigProperty(name = "log.analyzer.session-break-detection", defaultValue = "false")
     boolean sessionBreakDetection;
 
+    /** Prefix of the single-line web-client metric events; see {@link ScreenMetricExtractor}. */
+    @Inject
+    @ConfigProperty(name = "log.analyzer.screen-metrics.marker", defaultValue = ScreenMetricExtractor.DEFAULT_MARKER)
+    String screenMetricMarker;
+
+    /** Events kept per analysis; they stay in the shared cache, like the custom field matches. */
+    @Inject
+    @ConfigProperty(name = "log.analyzer.screen-metrics.max-events", defaultValue = "15000")
+    int screenMetricMaxEvents;
+
+    private final ScreenMetricExtractor screenMetricExtractor = new ScreenMetricExtractor();
+
     @Inject
     @jakarta.inject.Named("analysisExecutor")
     ExecutorService analysisExecutor;
@@ -192,6 +204,10 @@ public class LogFileParser implements LogAnalysisPort {
             throw new RuntimeException(e.getCause());
         }
 
+        // Cheap (a prefix test per line), so it runs inline and before the stored lines are trimmed.
+        ScreenMetricExtractor.Result screenMetrics =
+                screenMetricExtractor.extract(allLines, screenMetricMarker, screenMetricMaxEvents, cancelled);
+
         Map<String, Integer> levelCounts = new LinkedHashMap<>();
         Set<String> threadSet = new LinkedHashSet<>();
         Set<String> endpointSet = new LinkedHashSet<>();
@@ -231,12 +247,14 @@ public class LogFileParser implements LogAnalysisPort {
             allLines = new ArrayList<>(allLines.subList(allLines.size() - maxStoredLines, allLines.size()));
         }
 
-        return new LogAnalysis(
+        LogAnalysis analysis = new LogAnalysis(
                 sourceFiles, totalLineCount, start, end,
                 new ArrayList<>(threadSet), new ArrayList<>(endpointSet),
                 apiCalls, endpointStats, levelCounts, errors,
                 jobExecutions, repeatedFailures, allLines, orphanRequests, orphanJobs
         );
+        analysis.setScreenMetrics(screenMetrics.metrics(), screenMetrics.truncated());
+        return analysis;
     }
 
     private void checkCancelled(AtomicBoolean cancelled) {

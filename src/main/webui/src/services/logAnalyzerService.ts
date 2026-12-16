@@ -76,6 +76,10 @@ export interface AnalysisSummary {
   errorCount: number
   levelCounts: Record<string, number>
   jobExecutionCount: number
+  screenMetricCount: number
+  screenMetricErrorCount: number
+  /** the log had more events than log.analyzer.screen-metrics.max-events */
+  screenMetricsTruncated: boolean
   repeatedFailureCount: number
   criticalIssueCount: number
   criticalIssueSummaries: { category: string; severity: string; count: number }[]
@@ -165,6 +169,72 @@ export interface JobExecution {
   startLineNumber: number
   endLineNumber: number
   sourceFile: string
+}
+
+export interface ScreenMetricPage {
+  offset: number
+  limit: number
+  /** -1 when the fetch did not report it */
+  rows: number
+  ms: number
+}
+
+export interface ScreenMetricGrid {
+  grid: string | null
+  search: string | null
+  filters: number
+  total: number
+  countMs: number
+  errors: number
+  pages: ScreenMetricPage[]
+}
+
+/** One web-client event (screen opened, search run), logged as a single line. */
+export interface ScreenMetric {
+  action: string
+  screen: string
+  user: string | null
+  client: string | null
+  durationMs: number
+  status: string | null
+  openSource: string | null
+  firstOpen: boolean | null
+  /** -1 when the event has no "open" section */
+  openMs: number
+  grids: ScreenMetricGrid[]
+  thread: string | null
+  timestamp: string | null
+  lineNumber: number
+  sourceFile: string
+}
+
+/** Averages are -1 when there was no sample. */
+export interface ScreenStat {
+  screen: string
+  count: number
+  errorCount: number
+  avgMs: number
+  p95Ms: number
+  maxMs: number
+  avgOpenMs: number
+  avgDataMs: number
+  firstOpenCount: number
+  avgFirstOpenMs: number
+  avgReopenMs: number
+}
+
+export interface GridStat {
+  grid: string
+  screen: string
+  searchTypes: string[]
+  count: number
+  errorCount: number
+  avgCountMs: number
+  avgFetchMs: number
+  avgTotalMs: number
+  p95TotalMs: number
+  maxTotalMs: number
+  maxTotalRows: number
 }
 
 export interface RepeatedFailure {
@@ -574,6 +644,41 @@ export async function getEndpoints(id: string): Promise<string[]> {
   return handleResponse(res)
 }
 
+export async function getScreenMetricFilters(id: string): Promise<{ actions: string[]; screens: string[]; users: string[] }> {
+  const res = await fetchWithAuth(`${API}/${id}/screen-metrics/filters`)
+  return handleResponse(res)
+}
+
+export async function getScreenMetricStats(
+  id: string,
+  params: { action?: string; user?: string; signal?: AbortSignal } = {},
+): Promise<{ screens: ScreenStat[]; grids: GridStat[] }> {
+  const q = new URLSearchParams()
+  if (params.action) q.set('action', params.action)
+  if (params.user) q.set('user', params.user)
+  const res = await fetchWithAuth(`${API}/${id}/screen-metrics/stats?${q}`, { signal: params.signal })
+  return handleResponse(res)
+}
+
+export async function getScreenMetrics(
+  id: string,
+  params: { action?: string; screen?: string; user?: string; status?: string; timeFrom?: string; timeTo?: string; sort?: string; sortDir?: string; page?: number; size?: number; signal?: AbortSignal } = {},
+): Promise<PaginatedResponse<ScreenMetric>> {
+  const q = new URLSearchParams()
+  if (params.action) q.set('action', params.action)
+  if (params.screen) q.set('screen', params.screen)
+  if (params.user) q.set('user', params.user)
+  if (params.status) q.set('status', params.status)
+  if (params.timeFrom) q.set('timeFrom', params.timeFrom)
+  if (params.timeTo) q.set('timeTo', params.timeTo)
+  if (params.sort) q.set('sort', params.sort)
+  if (params.sortDir) q.set('sortDir', params.sortDir)
+  if (params.page != null) q.set('page', String(params.page))
+  if (params.size != null) q.set('size', String(params.size))
+  const res = await fetchWithAuth(`${API}/${id}/screen-metrics?${q}`, { signal: params.signal })
+  return handleResponse(res)
+}
+
 export async function getJobFilters(id: string): Promise<{ jobNames: string[]; threads: string[] }> {
   const res = await fetchWithAuth(`${API}/${id}/jobs/filters`)
   return handleResponse(res)
@@ -637,9 +742,13 @@ export async function listAnalyses(): Promise<AnalysisSummary[]> {
   return handleResponse(res)
 }
 
-export async function getPerformanceInsights(id: string, endpoint?: string): Promise<PerformanceInsightsResponse> {
+/** What Performance Insights plots: paired API calls, or web-client screen events (endpoint = screen). */
+export type InsightsSource = 'api' | 'screens'
+
+export async function getPerformanceInsights(id: string, endpoint?: string, source: InsightsSource = 'api'): Promise<PerformanceInsightsResponse> {
   const q = new URLSearchParams()
   if (endpoint) q.set('endpoint', endpoint)
+  if (source !== 'api') q.set('source', source)
   const qs = q.toString()
   const res = await fetchWithAuth(`${API}/${id}/performance-insights${qs ? '?' + qs : ''}`)
   return handleResponse(res)

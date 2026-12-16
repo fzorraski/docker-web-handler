@@ -79,6 +79,9 @@ public final class AnalysisSummaryMapper {
         map.put("jobExecutionCount", a.getJobExecutions().size());
         map.put("orphanJobCount", a.getOrphanJobs().size());
         map.put("repeatedFailureCount", a.getRepeatedFailures().size());
+        map.put("screenMetricCount", a.getScreenMetrics().size());
+        map.put("screenMetricsTruncated", a.isScreenMetricsTruncated());
+        map.put("screenMetricErrorCount", (int) a.getScreenMetrics().stream().filter(ScreenMetric::failed).count());
         map.put("customFields", customFieldsSummary);
         map.put("criticalIssueCount", criticalIssueCount);
         map.put("criticalIssueSummaries", criticalIssueSummaries);

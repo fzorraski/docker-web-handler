@@ -53,7 +53,7 @@ const SEVERITY_COLORS: Record<string, string> = {
   low: '#4caf50',
 }
 
-const DURATION_SIGNALS = new Set(['API_LATENCY', 'SLOW_QUERY', 'GC_PAUSE', 'POOL_EXHAUSTION', 'JOB_DURATION'])
+const DURATION_SIGNALS = new Set(['API_LATENCY', 'SLOW_QUERY', 'GC_PAUSE', 'POOL_EXHAUSTION', 'JOB_DURATION', 'SCREEN_LATENCY'])
 
 const STATUS_LABELS = {
   normal: 'logAnalyzer.anomalyDetection.normal' as const,

@@ -15,5 +15,9 @@ public enum SignalType {
     API_COUNT,
     API_LATENCY,
     JOB_DURATION,
-    ORPHAN_REQUEST
+    ORPHAN_REQUEST,
+    /** Web-client screen events (see ScreenMetricSignals): how many, how long, how many failed. */
+    SCREEN_COUNT,
+    SCREEN_LATENCY,
+    SCREEN_ERROR
 }

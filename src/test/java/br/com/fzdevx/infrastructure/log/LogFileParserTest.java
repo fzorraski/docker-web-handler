@@ -38,6 +38,33 @@ class LogFileParserTest {
         }
     }
 
+    // ---- Web-client screen metrics ----
+
+    @Test
+    void extractsSingleLineScreenMetricsWithoutPairingThem() throws IOException {
+        Path file = writeLog(
+                "2026-12-15 08:56:56,124 INFO  [br.com.sparkag.wms2.metrics] (default task-3) WMS2_METRIC {\"action\":\"OPEN\",\"screen\":\"CustomerOrder\",\"user\":\"admin\",\"client\":\"System\",\"durationMs\":1332,\"status\":\"OK\",\"open\":{\"source\":\"MENU\",\"firstOpen\":true,\"ms\":949},\"grids\":[{\"grid\":\"CustomerOrder\",\"search\":\"QUERY\",\"filters\":1,\"total\":13,\"countMs\":32,\"pages\":[{\"offset\":0,\"limit\":40,\"rows\":13,\"ms\":224}]}]}",
+                "2026-12-15 08:56:57,000 INFO  [stdout] (default task-3) Some message",
+                "2026-12-15 08:58:15,910 INFO  [br.com.sparkag.wms2.metrics] (default task-4) WMS2_METRIC {\"action\":\"SEARCH\",\"screen\":\"CustomerOrder\",\"user\":\"admin\",\"client\":\"System\",\"durationMs\":770,\"status\":\"ERROR\",\"grids\":[]}"
+        );
+
+        LogAnalysis result = parser.analyze(List.of(file), List.of("test.log"), LogPreset.WILDFLY, 1000, AnalysisOptions.all());
+
+        assertEquals(2, result.getScreenMetrics().size());
+        ScreenMetric open = result.getScreenMetrics().get(0);
+        assertEquals("OPEN", open.action());
+        assertEquals("CustomerOrder", open.screen());
+        assertEquals(1332, open.durationMs());
+        assertEquals(949, open.openMs());
+        assertEquals(256, open.dataMs());
+        assertEquals(1, open.lineNumber());
+        assertEquals("default task-3", open.thread());
+        assertEquals("test.log", open.sourceFile());
+        assertTrue(result.getScreenMetrics().get(1).failed());
+        assertTrue(result.getApiCalls().isEmpty());
+        assertTrue(result.getOrphanRequests().isEmpty());
+    }
+
     // ---- Log line parsing ----
 
     @Test

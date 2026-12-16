@@ -74,6 +74,9 @@ public class LogAnalyzerController {
     QueryJobExecutionsUseCase queryJobExecutionsUseCase;
 
     @Inject
+    QueryScreenMetricsUseCase queryScreenMetricsUseCase;
+
+    @Inject
     QueryOrphanRequestsUseCase queryOrphanRequestsUseCase;
 
     @Inject
@@ -381,13 +384,18 @@ public class LogAnalyzerController {
     @Path("/{id}/performance-insights")
     @Produces(MediaType.APPLICATION_JSON)
     public Response getPerformanceInsights(@PathParam("id") String id,
-                                           @QueryParam("endpoint") String endpoint) {
+                                           @QueryParam("endpoint") String endpoint,
+                                           @QueryParam("source") String source) {
         if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
         LogAnalysis analysis = analyzeLogFileUseCase.get(id);
         if (analysis == null) return analysisNotFound();
 
+        // source=screens plots the web-client screen events instead of the API calls; "endpoint" is then a screen.
+        var calls = "screens".equalsIgnoreCase(source)
+                ? queryScreenMetricsUseCase.asCalls(analysis.getScreenMetrics())
+                : analysis.getApiCalls();
         PerformanceInsights insights = getPerformanceInsightsUseCase.computeInsights(
-                analysis.getApiCalls(), endpoint,
+                calls, endpoint,
                 analysis.getTimeRangeStart(), analysis.getTimeRangeEnd());
         return Response.ok(insights).build();
     }
@@ -535,6 +543,55 @@ public class LogAnalyzerController {
         LogAnalysis analysis = analyzeLogFileUseCase.get(id);
         if (analysis == null) return analysisNotFound();
         return Response.ok(analysis.getEndpoints()).build();
+    }
+
+    @GET
+    @Path("/{id}/screen-metrics")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response getScreenMetrics(@PathParam("id") String id,
+                                     @QueryParam("action") String action,
+                                     @QueryParam("screen") String screen,
+                                     @QueryParam("user") String user,
+                                     @QueryParam("status") String status,
+                                     @QueryParam("timeFrom") String timeFrom,
+                                     @QueryParam("timeTo") String timeTo,
+                                     @QueryParam("sort") @DefaultValue("time") String sort,
+                                     @QueryParam("sortDir") @DefaultValue("asc") String sortDir,
+                                     @QueryParam("page") @DefaultValue("0") int page,
+                                     @QueryParam("size") @DefaultValue("50") int size) {
+        if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
+        LogAnalysis analysis = analyzeLogFileUseCase.get(id);
+        if (analysis == null) return analysisNotFound();
+
+        var result = queryScreenMetricsUseCase.query(analysis.getScreenMetrics(),
+                new QueryScreenMetricsUseCase.Query(action, screen, user, status,
+                        parseDateTime(timeFrom), parseDateTime(timeTo), analysis.getTimeRangeStart(),
+                        sort, sortDir, page, size));
+        return Response.ok(result.toMap()).build();
+    }
+
+    @GET
+    @Path("/{id}/screen-metrics/filters")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response getScreenMetricFilters(@PathParam("id") String id) {
+        if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
+        LogAnalysis analysis = analyzeLogFileUseCase.get(id);
+        if (analysis == null) return analysisNotFound();
+
+        return Response.ok(queryScreenMetricsUseCase.getFilters(analysis.getScreenMetrics())).build();
+    }
+
+    @GET
+    @Path("/{id}/screen-metrics/stats")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response getScreenMetricStats(@PathParam("id") String id,
+                                         @QueryParam("action") String action,
+                                         @QueryParam("user") String user) {
+        if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
+        LogAnalysis analysis = analyzeLogFileUseCase.get(id);
+        if (analysis == null) return analysisNotFound();
+
+        return Response.ok(queryScreenMetricsUseCase.stats(analysis.getScreenMetrics(), action, user)).build();
     }
 
     @GET

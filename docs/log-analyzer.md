@@ -79,6 +79,31 @@ Detects job lifecycle events (start/end) using configurable regex patterns. The 
 
 Computes job duration and displays trigger name and result.
 
+### Screen Metrics (Web Client)
+
+Reads the metric lines the web client writes when a screen is opened or a search is run. Unlike an API call there is no request and response to pair: each event is **one line** that already carries its timings, in the form `<marker> {json}`:
+
+```
+08:56:56,124 INFO  [br.com.sparkag.wms2.metrics] (default task-3) WMS2_METRIC {"action":"OPEN","screen":"CustomerOrder","user":"admin","client":"System","durationMs":1332,"status":"OK","open":{"source":"MENU","firstOpen":true,"ms":949},"grids":[{"grid":"CustomerOrder","search":"QUERY","filters":1,"total":13,"countMs":32,"pages":[{"offset":0,"limit":40,"rows":13,"ms":224}]}]}
+```
+
+The **Screen Metrics** tab (and a dashboard card) appears when the log has at least one such line. It has three views, all filterable by action and user:
+
+- **By screen** — events, errors, average / P95 / max duration, average open time (building the screen, `open.ms`), average data time (grid count queries plus page fetches), and the average of the first open of a session versus later reopens. Slowest first; click a screen to see its events.
+- **By grid** — one row per grid of a screen: search types seen, average count-query and fetch time, average / P95 / max total, and the largest row total. This is where a slow query shows up.
+- **Events** — every event with screen, user, source (`MENU`, `URL`, `LINK`), duration, open and data time and status, sortable and filterable by screen and status. Expand a row to see each grid with its count query and pages; the line number jumps to the Raw Log.
+
+**Performance Insights for screens.** Right-click a screen (in *By screen* or *Events*) and choose **View Performance Insights** to plot that screen over time. The Performance Insights tab also has an **API calls / Screens** selector whenever the log has screen events; in *Screens* mode every event is one call named after its screen, starting at the log timestamp minus the duration. The two sources are never mixed: a screen opening already contains the time of the calls behind it. From a time bucket, **View Screen Events** opens the *Events* view limited to that period (shown as a chip you can remove), slowest first. When the log has no API calls the tab starts in *Screens* mode.
+
+Notes:
+
+- The timestamp is when the line was written, i.e. the end of the action.
+- An event counts as an error when its `status` is anything other than `OK`.
+- Lines with unreadable JSON (for example a truncated line) or without a `screen` are skipped.
+- Detection works with any preset, since it only looks at the parsed message (blanks before the marker are ignored). The marker is set by `log.analyzer.screen-metrics.marker` (default `WMS2_METRIC`).
+- The events also feed **System Health** and **Anomaly Detection** as the signals `SCREEN_LATENCY`, `SCREEN_COUNT` and `SCREEN_ERROR`, so a period of slow or failing screens can be read next to slow queries, GC pauses, pool exhaustion and API latency.
+- At most `log.analyzer.screen-metrics.max-events` events (default 15000, `0` = no limit) are kept per analysis, in log order. When a log has more, the tab shows a warning and the numbers cover only the events kept.
+
 ### Repeated Failure Detection
 
 Groups recurring failures by entity ID and reason. The WildFly preset detects patterns like:
@@ -123,7 +148,7 @@ Multi-signal timeline showing all detected signal types on a single dual-axis ch
 - **Automatic signal discovery:** Extracts all available signals from the log and displays them together
 - **Dual-axis chart:** Dominant signal on the left Y-axis, secondary signals on the right — prevents high-count signals from squashing low-count ones
 - **Signal toggling:** Click signal chips to hide/show individual signals
-- **Duration-aware:** Signals with meaningful duration values (API_LATENCY, SLOW_QUERY, GC_PAUSE, POOL_EXHAUSTION, JOB_DURATION) display in milliseconds when using P95/max/avg metrics
+- **Duration-aware:** Signals with meaningful duration values (API_LATENCY, SLOW_QUERY, GC_PAUSE, POOL_EXHAUSTION, JOB_DURATION, SCREEN_LATENCY) display in milliseconds when using P95/max/avg metrics
 - **Metrics and bucket sizes:** Same configurable options as Anomaly Detection
 
 ### Orphan Requests
@@ -296,6 +321,9 @@ Signal types are the categories of events that the Anomaly Detection and System 
 | `ERROR_COUNT` | Log lines with level ERROR | No | General error frequency |
 | `API_LATENCY` | API call pairs | Yes (ms) | Response time of paired API calls |
 | `JOB_DURATION` | Job executions | Yes (ms) | Duration of detected job executions |
+| `SCREEN_LATENCY` | Screen metric events | Yes (ms) | Duration of web-client screen openings and searches |
+| `SCREEN_COUNT` | Screen metric events | No | How many screens were opened or searched |
+| `SCREEN_ERROR` | Screen metric events | No | Screen events whose status is not `OK` |
 | `SLOW_QUERY` | Log messages | Yes (ms) | Slow database query warnings |
 | `GC_PAUSE` | Log messages | Yes (ms) | Garbage collection pause events |
 | `POOL_EXHAUSTION` | Log messages | Yes (ms) | Connection pool exhaustion events |
@@ -458,6 +486,8 @@ Invalid field names or unsafe regex patterns are silently skipped with a server-
 | `log.analyzer.slow-threshold-ms` | `1000` | API call slow threshold (ms) |
 | `log.analyzer.container-tail` | `10000` | Lines fetched for container analysis |
 | `log.analyzer.default-preset` | `WILDFLY` | Default parsing preset |
+| `log.analyzer.screen-metrics.marker` | `WMS2_METRIC` | Prefix of the single-line web-client metric events |
+| `log.analyzer.screen-metrics.max-events` | `15000` | Screen metric events kept per analysis (`0` = no limit) |
 
 All properties can be overridden via environment variables (dots/hyphens become underscores, all uppercase).
 
@@ -521,6 +551,9 @@ GET /api/logs/analyzer/{id}/threads
 GET /api/logs/analyzer/{id}/endpoints
 GET /api/logs/analyzer/{id}/jobs?jobName=&page=0&size=50
 GET /api/logs/analyzer/{id}/jobs/filters
+GET /api/logs/analyzer/{id}/screen-metrics?action=&screen=&user=&status=ok|error&timeFrom=&timeTo=&sort=time|duration|open|data|screen&sortDir=asc&page=0&size=50
+GET /api/logs/analyzer/{id}/screen-metrics/filters
+GET /api/logs/analyzer/{id}/screen-metrics/stats?action=&user=
 GET /api/logs/analyzer/{id}/failures?page=0&size=50
 GET /api/logs/analyzer/{id}/orphan-requests?endpoint=&thread=&page=0&size=50
 GET /api/logs/analyzer/{id}/critical-issues?category=
@@ -538,7 +571,7 @@ GET /api/logs/analyzer/{id}/duplicate-requests?endpoint=&minCount=&page=0&size=5
 ### Performance & Anomaly Analysis
 
 ```
-GET /api/logs/analyzer/{id}/performance-insights?endpoint=
+GET /api/logs/analyzer/{id}/performance-insights?endpoint=&source=api|screens
 GET /api/logs/analyzer/{id}/bucket-endpoints?timestamp=&endpoint=&limit=
 GET /api/logs/analyzer/{id}/anomaly-detection?signalType=ERROR_COUNT&bucketSize=300&threshold=3.0&baselineWindow=8&metric=count&method=ratio
 GET /api/logs/analyzer/{id}/anomaly-detection/signal-types

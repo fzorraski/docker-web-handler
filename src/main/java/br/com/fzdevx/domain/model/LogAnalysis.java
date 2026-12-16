@@ -30,6 +30,8 @@ public class LogAnalysis {
     private List<CriticalIssueSummary> cachedBursts;
     private List<NpeLocationSummary> npeAnalysis;
     private List<ExceptionLocationSummary> exceptionAnalysis;
+    private List<ScreenMetric> screenMetrics = List.of();
+    private boolean screenMetricsTruncated;
     /**
      * Label and uploader are stamped by the creating request and then read by other
      * users' request threads through the shared analysis cache. Both are volatile so
@@ -129,6 +131,17 @@ public class LogAnalysis {
 
     public String getUploadedBy() { return uploadedBy; }
     public void setUploadedBy(String uploadedBy) { this.uploadedBy = uploadedBy; }
+
+    /** Web-client metric events (screen openings, searches), one per matching log line. */
+    public List<ScreenMetric> getScreenMetrics() { return screenMetrics; }
+
+    /** True when the log had more events than the configured limit and the rest were left out. */
+    public boolean isScreenMetricsTruncated() { return screenMetricsTruncated; }
+
+    public void setScreenMetrics(List<ScreenMetric> screenMetrics, boolean truncated) {
+        this.screenMetrics = screenMetrics != null ? screenMetrics : List.of();
+        this.screenMetricsTruncated = truncated;
+    }
 
     public List<ExceptionLocationSummary> getExceptionAnalysis() { return exceptionAnalysis; }
 

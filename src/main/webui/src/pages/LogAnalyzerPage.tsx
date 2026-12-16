@@ -10,7 +10,7 @@ import {
   CloudUpload, MergeType, Cancel, DeleteForever, Visibility, Warning, Download, Summarize,
   Description, CalendarToday, PersonOutline,
   Article, SyncAlt, Hub, AccountTree, ErrorOutline, BugReport,
-  Work, WarningAmber, HelpOutline, Code, Extension,
+  Work, WarningAmber, HelpOutline, Code, Extension, Monitor,
 } from '@mui/icons-material'
 import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router-dom'
@@ -28,6 +28,7 @@ import { ApiCallsTab } from '../components/log-analyzer/ApiCallsTab'
 import { EndpointStatsTab } from '../components/log-analyzer/EndpointStatsTab'
 import { RawLogTab } from '../components/log-analyzer/RawLogTab'
 import { JobsTab } from '../components/log-analyzer/JobsTab'
+import { ScreenMetricsTab } from '../components/log-analyzer/ScreenMetricsTab'
 import { FailuresTab } from '../components/log-analyzer/FailuresTab'
 import { OrphanRequestsTab } from '../components/log-analyzer/OrphanRequestsTab'
 import { OrphanJobsTab } from '../components/log-analyzer/OrphanJobsTab'
@@ -44,6 +45,7 @@ import type {
 } from '../services/logAnalyzerService'
 import * as logService from '../services/logAnalyzerService'
 import { formatBytes } from '../utils/format'
+import { pageContainerSx } from '../utils/pageLayout'
 
 const ACCEPTED_EXTENSIONS = ['.log', '.txt', '.out']
 
@@ -103,6 +105,8 @@ export default function LogAnalyzerPage() {
   const [initialLevel, setInitialLevel] = useState<string | null>(null)
   const [insightsEndpoint, setInsightsEndpoint] = useState<string | null>(null)
   const [insightsTimestamp, setInsightsTimestamp] = useState<string | null>(null)
+  const [insightsSource, setInsightsSource] = useState<logService.InsightsSource | null>(null)
+  const [screenEventsRange, setScreenEventsRange] = useState<{ from: string; to: string; screen?: string } | null>(null)
   const [apiCallsTimeFrom, setApiCallsTimeFrom] = useState<string | null>(null)
   const [apiCallsTimeTo, setApiCallsTimeTo] = useState<string | null>(null)
 
@@ -458,8 +462,18 @@ export default function LogAnalyzerPage() {
 
   const handleViewInsights = useCallback((endpoint: string) => {
     setInsightsEndpoint(endpoint)
+    setInsightsSource('api')
     setInsightsTimestamp(null)
   }, [])
+
+  const handleViewScreenInsights = useCallback((screen: string) => {
+    setInsightsEndpoint(screen)
+    setInsightsSource('screens')
+    setInsightsTimestamp(null)
+  }, [])
+
+  const handleGoToScreenEvents = useCallback((from: string, to: string, screen?: string) => setScreenEventsRange({ from, to, screen }), [])
+  const handleScreenEventsRangeConsumed = useCallback(() => setScreenEventsRange(null), [])
 
   const handleViewInsightsForCall = useCallback((endpoint: string, timestamp: string) => {
     setInsightsEndpoint(null)
@@ -468,6 +482,7 @@ export default function LogAnalyzerPage() {
 
   const handleInsightsConsumed = useCallback(() => {
     setInsightsEndpoint(null)
+    setInsightsSource(null)
     setInsightsTimestamp(null)
   }, [])
 
@@ -491,6 +506,8 @@ export default function LogAnalyzerPage() {
       { key: 'systemHealth', label: t('logAnalyzer.tabs.systemHealth'), component: <SystemHealthTab analysisId={selected.id} /> },
       { key: 'rawLog', label: t('logAnalyzer.tabs.rawLog'), component: null },
     ]
+    // Second position, right after API Calls: it is the other "what was slow" view
+    if (selected.screenMetricCount > 0) list.splice(1, 0, { key: 'screenMetrics', label: t('logAnalyzer.tabs.screenMetrics'), component: null })
     if (selected.apiCallCount > 0) list.splice(list.length - 1, 0, { key: 'duplicateRequests', label: t('logAnalyzer.tabs.duplicateRequests'), component: <DuplicateRequestsTab analysisId={selected.id} onJumpToLine={handleJumpToLine} /> })
     if (selected.criticalIssueCount > 0) list.push({ key: 'criticalIssues', label: t('logAnalyzer.tabs.criticalIssues'), component: <CriticalIssuesTab analysisId={selected.id} onJumpToLine={handleJumpToLine} /> })
     if (selected.npeAnalysisCount > 0) list.push({ key: 'npeAnalysis', label: t('logAnalyzer.tabs.npeAnalysis'), component: <NpeAnalysisTab analysisId={selected.id} onJumpToLine={handleJumpToLine} /> })
@@ -543,6 +560,12 @@ export default function LogAnalyzerPage() {
     }
   }, [insightsEndpoint, insightsTimestamp, insightsTabIndex])
 
+  // Switch to the screen metrics tab when a time range is set from Performance Insights
+  const screenMetricsTabIndex = useMemo(() => tabs.findIndex(t => t.key === 'screenMetrics'), [tabs])
+  useEffect(() => {
+    if (screenEventsRange != null && screenMetricsTabIndex >= 0) setActiveTab(screenMetricsTabIndex)
+  }, [screenEventsRange, screenMetricsTabIndex])
+
   // Switch to apiCalls tab when time range is set from Performance Insights
   const apiCallsTabIndex = useMemo(() => tabs.findIndex(t => t.key === 'apiCalls'), [tabs])
   useEffect(() => {
@@ -554,7 +577,7 @@ export default function LogAnalyzerPage() {
   const hasAnalyses = analyses.length > 0
 
   return (
-    <Box sx={{ maxWidth: 1600, mx: 'auto', p: 3 }}>
+    <Box sx={{ ...pageContainerSx, py: { xs: 1.5, sm: 2, md: 3 } }}>
 
       {/* ================================================================
           BROADCAST ALERT
@@ -872,17 +895,21 @@ export default function LogAnalyzerPage() {
             gridTemplateColumns: 'repeat(auto-fill, minmax(155px, 1fr))',
             gap: 1.5, mb: 2,
           }}>
+            {/* What the log contains, in tab order */}
             <SummaryCard icon={<Article />} label={t('logAnalyzer.dashboard.totalLines')} value={selected.totalLineCount.toLocaleString()} onClick={() => goToTab('rawLog')} />
             <SummaryCard icon={<SyncAlt />} label={t('logAnalyzer.dashboard.apiCalls')} value={selected.apiCallCount.toLocaleString()} onClick={() => goToTab('apiCalls')} />
+            {selected.screenMetricCount > 0 && (
+              <SummaryCard icon={<Monitor />} label={t('logAnalyzer.dashboard.screenMetrics')}
+                value={selected.screenMetricErrorCount > 0 ? `${selected.screenMetricCount} (${selected.screenMetricErrorCount})` : selected.screenMetricCount}
+                color={selected.screenMetricErrorCount > 0 ? 'warning.main' : undefined} onClick={() => goToTab('screenMetrics')} />
+            )}
             <SummaryCard icon={<Hub />} label={t('logAnalyzer.dashboard.endpoints')} value={selected.endpointCount} onClick={() => goToTab('stats')} />
             <SummaryCard icon={<AccountTree />} label={t('logAnalyzer.dashboard.threads')} value={selected.threadCount} onClick={() => goToTab('rawLog')} />
+            {selected.jobExecutionCount > 0 && (
+              <SummaryCard icon={<Work />} label={t('logAnalyzer.dashboard.jobs')} value={selected.jobExecutionCount} onClick={() => goToTab('jobs')} />
+            )}
+            {/* ...then what went wrong, most severe first */}
             <SummaryCard icon={<ErrorOutline />} label={t('logAnalyzer.dashboard.errors')} value={selected.errorCount} color="error.main" onClick={() => goToTab('rawLog')} />
-            {selected.orphanRequestCount > 0 && (
-              <SummaryCard icon={<HelpOutline />} label={t('logAnalyzer.dashboard.orphanRequests')} value={selected.orphanRequestCount} color="warning.main" onClick={() => goToTab('orphanRequests')} />
-            )}
-            {selected.orphanJobCount > 0 && (
-              <SummaryCard icon={<HelpOutline />} label={t('logAnalyzer.dashboard.orphanJobs')} value={selected.orphanJobCount} color="warning.main" onClick={() => goToTab('orphanJobs')} />
-            )}
             {selected.criticalIssueCount > 0 && (
               <SummaryCard icon={<WarningAmber />} label={t('logAnalyzer.dashboard.criticalIssues')} value={selected.criticalIssueCount} color="warning.main" onClick={() => goToTab('criticalIssues')} />
             )}
@@ -892,11 +919,14 @@ export default function LogAnalyzerPage() {
             {selected.exceptionAnalysisCount > 0 && (
               <SummaryCard icon={<Code />} label={t('logAnalyzer.dashboard.exceptionAnalysis')} value={`${selected.exceptionAnalysisCount} (${selected.exceptionTypeCount})`} color="error.main" onClick={() => goToTab('exceptionAnalysis')} />
             )}
-            {selected.jobExecutionCount > 0 && (
-              <SummaryCard icon={<Work />} label={t('logAnalyzer.dashboard.jobs')} value={selected.jobExecutionCount} onClick={() => goToTab('jobs')} />
-            )}
             {selected.repeatedFailureCount > 0 && (
               <SummaryCard icon={<ErrorOutline />} label={t('logAnalyzer.dashboard.failures')} value={selected.repeatedFailureCount} color="warning.main" onClick={() => goToTab('failures')} />
+            )}
+            {selected.orphanRequestCount > 0 && (
+              <SummaryCard icon={<HelpOutline />} label={t('logAnalyzer.dashboard.orphanRequests')} value={selected.orphanRequestCount} color="warning.main" onClick={() => goToTab('orphanRequests')} />
+            )}
+            {selected.orphanJobCount > 0 && (
+              <SummaryCard icon={<HelpOutline />} label={t('logAnalyzer.dashboard.orphanJobs')} value={selected.orphanJobCount} color="warning.main" onClick={() => goToTab('orphanJobs')} />
             )}
             {selected.customFields?.filter(cf => cf.matchCount > 0).map(cf => (
               <SummaryCard key={cf.fieldName} icon={<Extension />} label={cf.fieldName} value={cf.matchCount.toLocaleString()} color="primary.main" onClick={() => goToTab(cf.countOnly ? 'rawLog' : `custom-${cf.fieldName}`)} />
@@ -936,7 +966,11 @@ export default function LogAnalyzerPage() {
                 {tab.key === 'rawLog'
                   ? <RawLogTab analysisId={selected!.id} initialLevel={initialLevel} levelCounts={selected!.levelCounts} jumpToLine={jumpToLine} onJumpComplete={handleJumpComplete} highlightRange={jumpToRange} onRangeComplete={handleRangeComplete} active={idx === activeTab} />
                   : tab.key === 'insights'
-                    ? <PerformanceInsightsTab analysisId={selected!.id} initialEndpoint={insightsEndpoint} initialTimestamp={insightsTimestamp} onEndpointConsumed={handleInsightsConsumed} onGoToApiCalls={handleGoToApiCalls} active={idx === activeTab} />
+                    ? <PerformanceInsightsTab analysisId={selected!.id} initialEndpoint={insightsEndpoint} initialTimestamp={insightsTimestamp} initialSource={insightsSource} onEndpointConsumed={handleInsightsConsumed} onGoToApiCalls={handleGoToApiCalls} onGoToScreenEvents={handleGoToScreenEvents} active={idx === activeTab}
+                        hasScreenMetrics={selected!.screenMetricCount > 0} defaultSource={selected!.apiCallCount === 0 && selected!.screenMetricCount > 0 ? 'screens' : 'api'} />
+                    : tab.key === 'screenMetrics'
+                      ? <ScreenMetricsTab key={selected!.id} analysisId={selected!.id} onJumpToLine={handleJumpToLine} onViewInsights={handleViewScreenInsights} truncated={selected!.screenMetricsTruncated}
+                          initialTimeRange={screenEventsRange} onTimeRangeConsumed={handleScreenEventsRangeConsumed} />
                     : tab.key === 'apiCalls'
                       ? <ApiCallsTab analysisId={selected!.id} sensitiveFields={presetObj?.sensitiveFieldNames ?? []} timeRangeStart={selected!.timeRangeStart} timeRangeEnd={selected!.timeRangeEnd} onJumpToLine={handleJumpToLine} onJumpToRange={handleJumpToRange} onViewInsights={handleViewInsightsForCall} orphanRequestCount={selected!.orphanRequestCount} onGoToOrphans={() => goToTab('orphanRequests')} initialTimeFrom={apiCallsTimeFrom} initialTimeTo={apiCallsTimeTo} onTimeRangeConsumed={handleApiCallsTimeConsumed} hasConnectionDelay={selected!.hasConnectionDelay} />
                       : tab.component}

@@ -406,6 +406,7 @@ public class AnalyzeLogFileUseCase {
                     jobExecs, failures, mergedLines
             );
             merged.setCustomFieldResults(mergedCustomFields);
+            mergeScreenMetrics(sources, merged);
 
             // Parallel detection phases
             boolean doCriticalIssues = options.criticalIssues();
@@ -531,6 +532,17 @@ public class AnalyzeLogFileUseCase {
                 options, attribution);
     }
 
+    private static void mergeScreenMetrics(List<LogAnalysis> sources, LogAnalysis target) {
+        var merged = new ArrayList<ScreenMetric>();
+        boolean truncated = false;
+        for (LogAnalysis src : sources) {
+            merged.addAll(src.getScreenMetrics());
+            truncated |= src.isScreenMetricsTruncated();
+        }
+        merged.sort(Comparator.comparing(ScreenMetric::timestamp, Comparator.nullsLast(Comparator.naturalOrder())));
+        target.setScreenMetrics(merged, truncated);
+    }
+
     private LogAnalysis buildMergedAnalysis(List<LogAnalysis.SourceFile> sourceFiles,
                                             List<LogLine> allLines,
                                             List<LogAnalysis> sources,
@@ -629,6 +641,7 @@ public class AnalyzeLogFileUseCase {
                 jobExecs, failures, allLines
         );
         merged.setCustomFieldResults(mergedCustomFields);
+        mergeScreenMetrics(sources, merged);
         if (options.criticalIssues()) {
             merged.setCriticalIssues(criticalIssueDetector.detect(allLines, preset.criticalIssueExclusions()));
         }

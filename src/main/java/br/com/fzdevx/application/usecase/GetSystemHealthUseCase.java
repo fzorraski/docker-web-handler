@@ -10,6 +10,7 @@ import br.com.fzdevx.application.port.SignalExtractionPort;
 import br.com.fzdevx.domain.model.LogAnalysis;
 import br.com.fzdevx.domain.model.anomaly.*;
 import br.com.fzdevx.domain.shared.MetricExtractor;
+import br.com.fzdevx.domain.shared.ScreenMetricSignals;
 import br.com.fzdevx.domain.shared.TimeBucketAggregator;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -27,9 +28,11 @@ public class GetSystemHealthUseCase {
             return new SystemHealthResponse(bucketSize, metric, List.of(), List.of(), List.of());
         }
 
-        Map<SignalType, List<Signal>> allSignals = signalExtractor.extractAll(
+        Map<SignalType, List<Signal>> allSignals = new EnumMap<>(SignalType.class);
+        allSignals.putAll(signalExtractor.extractAll(
                 analysis.getAllLines(), analysis.getApiCalls(),
-                analysis.getJobExecutions(), analysis.getOrphanRequests());
+                analysis.getJobExecutions(), analysis.getOrphanRequests()));
+        allSignals.putAll(ScreenMetricSignals.extractAll(analysis.getScreenMetrics()));
 
         // Bucket each signal type independently
         Map<String, List<BucketStats>> bucketsByType = new LinkedHashMap<>();

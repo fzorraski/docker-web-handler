@@ -3,6 +3,7 @@ import {
   Autocomplete, Box, Typography, Button, LinearProgress, Alert, Paper, Stack, TextField,
   Tooltip as MuiTooltip, IconButton, Dialog, DialogTitle, DialogContent, DialogActions,
   Table, TableHead, TableRow, TableCell, TableBody, TableContainer, TableSortLabel,
+  ToggleButton, ToggleButtonGroup,
   useTheme,
 } from '@mui/material'
 import { QueryStats, Refresh, InfoOutlined, Visibility, OpenInNew } from '@mui/icons-material'
@@ -13,7 +14,7 @@ import {
 } from 'recharts'
 import { formatDuration } from '../../utils/formatDuration'
 import { CHART_COLORS } from '../../utils/chartColors'
-import type { PerformanceInsightsResponse } from '../../services/logAnalyzerService'
+import type { InsightsSource, PerformanceInsightsResponse } from '../../services/logAnalyzerService'
 import { useTableHeaderTheme } from '../../hooks/useTableHeaderTheme'
 import * as logService from '../../services/logAnalyzerService'
 
@@ -38,9 +39,17 @@ function formatTimeRange(timestamp: string, bucketWidth: string): string {
   return `${fmt(d)} — ${fmt(end)}`
 }
 
-export function PerformanceInsightsTab({ analysisId, initialEndpoint, initialTimestamp, onEndpointConsumed, onGoToApiCalls, active }: {
+export function PerformanceInsightsTab({ analysisId, initialEndpoint, initialTimestamp, initialSource, onEndpointConsumed, onGoToApiCalls, onGoToScreenEvents, active, hasScreenMetrics = false, defaultSource = 'api' }: {
   analysisId: string; initialEndpoint?: string | null; initialTimestamp?: string | null; onEndpointConsumed?: () => void
-  onGoToApiCalls?: (timeFrom: string, timeTo: string) => void; active?: boolean
+  /** source the initial endpoint belongs to; API calls when omitted */
+  initialSource?: InsightsSource | null
+  onGoToApiCalls?: (timeFrom: string, timeTo: string) => void
+  /** `screen` is the screen the chart is filtered to, if any, so the list shows the same events */
+  onGoToScreenEvents?: (timeFrom: string, timeTo: string, screen?: string) => void
+  active?: boolean
+  /** shows the API calls / Screens selector */
+  hasScreenMetrics?: boolean
+  defaultSource?: InsightsSource
 }) {
   const { t } = useTranslation()
   const theme = useTheme()
@@ -51,6 +60,7 @@ export function PerformanceInsightsTab({ analysisId, initialEndpoint, initialTim
   const [error, setError] = useState('')
   const [endpoints, setEndpoints] = useState<string[]>([])
   const [selectedEndpoint, setSelectedEndpoint] = useState('')
+  const [source, setSource] = useState<InsightsSource>(defaultSource)
   const [selectedBucketIdx, setSelectedBucketIdx] = useState<number | null>(null)
   const hoveredIdxRef = useRef<string | null>(null)
   const dataRef = useRef<PerformanceInsightsResponse | null>(null)
@@ -130,14 +140,31 @@ export function PerformanceInsightsTab({ analysisId, initialEndpoint, initialTim
     setError('')
     setSelectedEndpoint('')
     setSelectedBucketIdx(null)
-    logService.getEndpoints(analysisId).then(setEndpoints).catch(() => {})
-  }, [analysisId])
+    setSource(defaultSource)
+    generationRef.current++
+  }, [analysisId, defaultSource])
 
-  const generate = useCallback(async (endpoint?: string, autoSelectTimestamp?: string) => {
+  // The filter lists endpoints or screens, depending on what is being plotted
+  useEffect(() => {
+    let stale = false
+    const names = source === 'screens'
+      ? logService.getScreenMetricFilters(analysisId).then(f => f.screens)
+      : logService.getEndpoints(analysisId)
+    names.then(list => { if (!stale) setEndpoints(list) }).catch(() => {})
+    return () => { stale = true }
+  }, [analysisId, source])
+
+  // Only the latest request may update the tab: switching source or endpoint starts a new one
+  // while the previous is still in flight, and a slow earlier answer must not overwrite it.
+  const generationRef = useRef(0)
+
+  const generate = useCallback(async (endpoint?: string, autoSelectTimestamp?: string, from: InsightsSource = source) => {
+    const generation = ++generationRef.current
     setState('loading')
     setError('')
     try {
-      const result = await logService.getPerformanceInsights(analysisId, endpoint || undefined)
+      const result = await logService.getPerformanceInsights(analysisId, endpoint || undefined, from)
+      if (generation !== generationRef.current) return
       setData(result)
       // Auto-select bucket matching the given timestamp
       if (autoSelectTimestamp && result.timeBuckets.length > 0) {
@@ -158,24 +185,28 @@ export function PerformanceInsightsTab({ analysisId, initialEndpoint, initialTim
       }
       setState('loaded')
     } catch (err) {
+      if (generation !== generationRef.current) return
       setError(err instanceof Error ? err.message : t('logAnalyzer.insights.error'))
       setState('error')
     }
-  }, [analysisId, t])
+  }, [analysisId, t, source])
 
-  // Auto-generate when navigated from Endpoint Stats
+  // Auto-generate when navigated from Endpoint Stats or Screen Metrics
   useEffect(() => {
     if (initialEndpoint == null) return
+    const from = initialSource ?? 'api'
+    setSource(from)
     setSelectedEndpoint(initialEndpoint)
-    generate(initialEndpoint)
+    generate(initialEndpoint, undefined, from)
     onEndpointConsumed?.()
-  }, [initialEndpoint, generate, onEndpointConsumed])
+  }, [initialEndpoint, initialSource, generate, onEndpointConsumed])
 
   // Auto-generate when navigated from API Calls context menu (all endpoints, auto-select bucket)
   useEffect(() => {
     if (initialTimestamp == null) return
+    setSource('api')
     setSelectedEndpoint('')
-    generate(undefined, initialTimestamp)
+    generate(undefined, initialTimestamp, 'api')
     onEndpointConsumed?.()
   }, [initialTimestamp, generate, onEndpointConsumed])
 
@@ -191,6 +222,25 @@ export function PerformanceInsightsTab({ analysisId, initialEndpoint, initialTim
   const textColor = isDark ? '#E8ECF1' : '#424242'
   const tooltipBg = isDark ? '#1A1D27' : '#ffffff'
 
+  const screens = source === 'screens'
+  const endpointLabel = screens ? t('logAnalyzer.screenMetrics.screen') : t('logAnalyzer.stats.endpoint')
+  const allLabel = screens ? t('logAnalyzer.insights.allScreens') : t('logAnalyzer.insights.allEndpoints')
+  const canGoToCalls = screens ? !!onGoToScreenEvents : !!onGoToApiCalls
+
+  /** Switching source drops the endpoint filter: an endpoint name means nothing among screens. */
+  const sourceToggle = (regenerate: boolean) => hasScreenMetrics && (
+    <ToggleButtonGroup size="small" exclusive value={source} onChange={(_, v: InsightsSource | null) => {
+      if (!v || v === source) return
+      setSource(v)
+      setSelectedEndpoint('')
+      setSelectedBucketIdx(null)
+      if (regenerate) generate('', undefined, v)
+    }}>
+      <ToggleButton value="api">{t('logAnalyzer.insights.sourceApi')}</ToggleButton>
+      <ToggleButton value="screens">{t('logAnalyzer.insights.sourceScreens')}</ToggleButton>
+    </ToggleButtonGroup>
+  )
+
   if (state === 'idle') {
     return (
       <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', py: 6, gap: 2 }}>
@@ -199,14 +249,15 @@ export function PerformanceInsightsTab({ analysisId, initialEndpoint, initialTim
         <Typography variant="body2" color="text.secondary" textAlign="center" maxWidth={500}>
           {t('logAnalyzer.insights.generateDescription')}
         </Typography>
+        {sourceToggle(false)}
         <Autocomplete
           size="small"
           sx={{ minWidth: 300 }}
           options={['', ...endpoints]}
-          getOptionLabel={(o) => o || t('logAnalyzer.insights.allEndpoints')}
+          getOptionLabel={(o) => o || allLabel}
           value={selectedEndpoint}
           onChange={(_, v) => setSelectedEndpoint(v ?? '')}
-          renderInput={(params) => <TextField {...params} label={t('logAnalyzer.stats.endpoint')} />}
+          renderInput={(params) => <TextField {...params} label={endpointLabel} />}
         />
         <Button variant="outlined" size="large" startIcon={<QueryStats />} onClick={() => generate(selectedEndpoint)}>
           {t('logAnalyzer.insights.generateButton')}
@@ -236,26 +287,28 @@ export function PerformanceInsightsTab({ analysisId, initialEndpoint, initialTim
 
   if (!data || chartData.length === 0) {
     return (
-      <Box sx={{ py: 4, textAlign: 'center' }}>
+      <Stack sx={{ py: 4 }} spacing={2} alignItems="center">
+        {sourceToggle(true)}
         <Typography color="text.secondary">{t('logAnalyzer.insights.noData')}</Typography>
-      </Box>
+      </Stack>
     )
   }
 
   return (
     <Box>
       <Stack direction="row" spacing={2} alignItems="center" mb={2} flexWrap="wrap" useFlexGap>
+        {sourceToggle(true)}
         <Autocomplete
           size="small"
           sx={{ minWidth: 280 }}
           options={['', ...endpoints]}
-          getOptionLabel={(o) => o || t('logAnalyzer.insights.allEndpoints')}
+          getOptionLabel={(o) => o || allLabel}
           value={selectedEndpoint}
           onChange={(_, v) => {
             setSelectedEndpoint(v ?? '')
             generate(v ?? '')
           }}
-          renderInput={(params) => <TextField {...params} label={t('logAnalyzer.stats.endpoint')} />}
+          renderInput={(params) => <TextField {...params} label={endpointLabel} />}
         />
         <Typography variant="caption" color="text.secondary">
           {t('logAnalyzer.insights.bucketWidth')}: {data.bucketWidth} | {data.totalBuckets} buckets
@@ -424,7 +477,7 @@ export function PerformanceInsightsTab({ analysisId, initialEndpoint, initialTim
                     <TableCell>#</TableCell>
                     <TableCell sortDirection={dialogSortKey === 'endpoint' ? dialogSortDir : false}>
                       <TableSortLabel active={dialogSortKey === 'endpoint'} direction={dialogSortKey === 'endpoint' ? dialogSortDir : 'asc'} onClick={() => handleDialogSort('endpoint')}>
-                        {t('logAnalyzer.stats.endpoint')}
+                        {endpointLabel}
                       </TableSortLabel>
                     </TableCell>
                     <TableCell align="right" sortDirection={dialogSortKey === 'count' ? dialogSortDir : false}>
@@ -462,17 +515,18 @@ export function PerformanceInsightsTab({ analysisId, initialEndpoint, initialTim
           )}
         </DialogContent>
         <DialogActions>
-          {onGoToApiCalls && selectedBucket && data && (
+          {canGoToCalls && selectedBucket && data && (
             <Button
               startIcon={<OpenInNew />}
               onClick={() => {
                 const start = new Date(selectedBucket.timestamp)
                 const end = new Date(start.getTime() + (BUCKET_MINUTES[data.bucketWidth] ?? 15) * 60_000)
                 setBucketDialogOpen(false)
-                onGoToApiCalls(start.toISOString(), end.toISOString())
+                if (screens) onGoToScreenEvents?.(start.toISOString(), end.toISOString(), selectedEndpoint || undefined)
+                else onGoToApiCalls?.(start.toISOString(), end.toISOString())
               }}
             >
-              {t('logAnalyzer.insights.viewApiCalls')}
+              {screens ? t('logAnalyzer.insights.viewScreenEvents') : t('logAnalyzer.insights.viewApiCalls')}
             </Button>
           )}
           <Button onClick={() => setBucketDialogOpen(false)}>{t('common.close')}</Button>

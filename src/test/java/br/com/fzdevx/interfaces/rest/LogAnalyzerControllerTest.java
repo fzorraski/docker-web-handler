@@ -1464,6 +1464,68 @@ class LogAnalyzerControllerTest {
         assertFalse(body.durationSignals().contains("ERROR_COUNT"));
     }
 
+    private static ScreenMetric screenEvent(LocalDateTime timestamp, long durationMs, String status) {
+        return new ScreenMetric("OPEN", "CustomerOrder", "admin", "System", durationMs, status, "MENU", true, 100,
+                List.of(), "default task-3", timestamp, 1, "server.log");
+    }
+
+    @Test
+    void getSystemHealth_addsTheScreenSignalsToTheOnesFromTheLog() {
+        LogAnalysis analysis = buildSampleAnalysis();
+        analysis.setScreenMetrics(List.of(
+                screenEvent(analysis.getTimeRangeStart().plusMinutes(1), 1500, "OK"),
+                screenEvent(analysis.getTimeRangeStart().plusMinutes(1), 500, "ERROR")), false);
+        when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
+        when(signalExtractor.extractAll(anyList(), anyList(), anyList(), anyList())).thenReturn(Map.of(
+                SignalType.ERROR_COUNT, List.of(new Signal(SignalType.ERROR_COUNT, null, "error",
+                        analysis.getTimeRangeStart().plusMinutes(1), "main", "app"))));
+
+        Response response = controller.getSystemHealth(analysis.getId(), 300, "avg");
+
+        assertEquals(200, response.getStatus());
+        SystemHealthResponse body = (SystemHealthResponse) response.getEntity();
+        assertTrue(body.signalTypes().containsAll(List.of("ERROR_COUNT", "SCREEN_COUNT", "SCREEN_LATENCY", "SCREEN_ERROR")));
+        assertTrue(body.durationSignals().contains("SCREEN_LATENCY"));
+        assertFalse(body.durationSignals().contains("SCREEN_COUNT"));
+        double latency = body.buckets().stream().mapToDouble(b -> b.values().getOrDefault("SCREEN_LATENCY", 0.0)).max().orElse(0);
+        double count = body.buckets().stream().mapToDouble(b -> b.values().getOrDefault("SCREEN_COUNT", 0.0)).max().orElse(0);
+        double errors = body.buckets().stream().mapToDouble(b -> b.values().getOrDefault("SCREEN_ERROR", 0.0)).max().orElse(0);
+        assertEquals(1000.0, latency);   // avg of 1500 and 500
+        assertEquals(2.0, count);
+        assertEquals(1.0, errors);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void getAvailableSignalTypes_listsTheScreenSignalsWhenTheLogHasScreenEvents() {
+        LogAnalysis analysis = buildSampleAnalysis();
+        analysis.setScreenMetrics(List.of(screenEvent(analysis.getTimeRangeStart().plusMinutes(1), 1500, "OK")), false);
+        when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
+        when(signalExtractor.detectAvailableTypes(anyList(), anyList(), anyList(), anyList()))
+                .thenReturn(List.of(SignalType.ERROR_COUNT));
+
+        List<String> types = (List<String>) controller.getAvailableSignalTypes(analysis.getId()).getEntity();
+
+        assertEquals(List.of("ERROR_COUNT", "SCREEN_COUNT", "SCREEN_LATENCY"), types);
+    }
+
+    @Test
+    void getAnomalyDetection_forAScreenSignalReadsTheScreenEventsNotTheLogLines() {
+        LogAnalysis analysis = buildSampleAnalysis();
+        analysis.setScreenMetrics(List.of(screenEvent(analysis.getTimeRangeStart().plusMinutes(1), 1500, "OK")), false);
+        when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
+        when(anomalyDetectorService.detect(anyList(), anyDouble(), anyInt(), anyString(), anyString(), anyString()))
+                .thenAnswer(inv -> new AnomalyDetectionPort.DetectionResult(inv.getArgument(0), List.of()));
+
+        Response response = controller.getAnomalyDetection(analysis.getId(), "SCREEN_LATENCY", 300, 3.0, 8, "max", "ratio");
+
+        assertEquals(200, response.getStatus());
+        AnomalyDetectionResponse body = (AnomalyDetectionResponse) response.getEntity();
+        assertEquals("SCREEN_LATENCY", body.signalType());
+        assertEquals(1500, body.peakValue());
+        verify(signalExtractor, never()).extract(anyList(), any(), anyList(), anyList(), anyList());
+    }
+
     @Test
     void getSystemHealth_includesJobDurationAsDurationSignal() {
         LogAnalysis analysis = buildSampleAnalysis();
@@ -1672,14 +1734,14 @@ class LogAnalyzerControllerTest {
     @Test
     void getPerformanceInsights_disabled_returnsForbidden() {
         when(runtimeSettings.isLogAnalyzerEnabled()).thenReturn(false);
-        Response response = controller.getPerformanceInsights(ANALYSIS_ID, null);
+        Response response = controller.getPerformanceInsights(ANALYSIS_ID, null, null);
         assertEquals(403, response.getStatus());
     }
 
     @Test
     void getPerformanceInsights_notFound_returns404() {
         when(analyzeLogFileUseCase.get("nonexistent")).thenReturn(null);
-        Response response = controller.getPerformanceInsights("nonexistent", null);
+        Response response = controller.getPerformanceInsights("nonexistent", null, null);
         assertEquals(404, response.getStatus());
     }
 
@@ -1693,7 +1755,7 @@ class LogAnalyzerControllerTest {
         );
         when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
 
-        Response response = controller.getPerformanceInsights(analysis.getId(), null);
+        Response response = controller.getPerformanceInsights(analysis.getId(), null, null);
 
         assertEquals(200, response.getStatus());
         PerformanceInsights insights = (PerformanceInsights) response.getEntity();
@@ -1706,7 +1768,7 @@ class LogAnalyzerControllerTest {
         LogAnalysis analysis = buildSampleAnalysis();
         when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
 
-        Response response = controller.getPerformanceInsights(analysis.getId(), null);
+        Response response = controller.getPerformanceInsights(analysis.getId(), null, null);
 
         assertEquals(200, response.getStatus());
         PerformanceInsights insights = (PerformanceInsights) response.getEntity();
@@ -1719,7 +1781,7 @@ class LogAnalyzerControllerTest {
         LogAnalysis analysis = buildSampleAnalysis();
         when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
 
-        Response response = controller.getPerformanceInsights(analysis.getId(), "UserResource/getUser");
+        Response response = controller.getPerformanceInsights(analysis.getId(), "UserResource/getUser", null);
 
         assertEquals(200, response.getStatus());
         PerformanceInsights insights = (PerformanceInsights) response.getEntity();
@@ -1731,8 +1793,8 @@ class LogAnalyzerControllerTest {
         LogAnalysis analysis = buildSampleAnalysis();
         when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
 
-        Response unfiltered = controller.getPerformanceInsights(analysis.getId(), null);
-        Response blankFilter = controller.getPerformanceInsights(analysis.getId(), "  ");
+        Response unfiltered = controller.getPerformanceInsights(analysis.getId(), null, null);
+        Response blankFilter = controller.getPerformanceInsights(analysis.getId(), "  ", null);
 
         // Both should use all calls
         assertEquals(200, unfiltered.getStatus());
