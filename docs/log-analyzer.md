@@ -16,7 +16,7 @@ log.analyzer.enabled=true
 
 ### Upload & Analyze Log Files
 
-Upload `.log`, `.txt`, or `.out` files for offline analysis through a tabbed configuration dialog:
+Upload plain-text log files for offline analysis through a tabbed configuration dialog. Any filename is accepted (`server.log`, `server.log.2026-05-11`, `catalina.out`, a file with no extension); what is checked is the content. A file whose first 8 KB carry a gzip/zip/bzip2/xz/zstd/7z signature or a NUL byte (binary or UTF-16 content) is refused, in the browser before the upload and again on the server, so compressed logs must be extracted first:
 
 - **Tabbed dialog:** Upload tab (file selection + preset + threshold), Analyses tab (enable/disable features), Advanced tab (regex overrides + custom fields)
 - **File selection:** Select or drag-and-drop a file; the dialog shows the selected file with size and an optional label field

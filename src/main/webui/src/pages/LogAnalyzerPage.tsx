@@ -15,6 +15,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router-dom'
 import { useNotification } from '../components/NotificationProvider'
+import { isBinaryFile } from '../utils/logFileCheck'
 import { useAuth } from '../components/AuthProvider'
 import { P } from '../utils/permissions'
 import { useSseOperation } from '../hooks/useSseOperation'
@@ -46,8 +47,6 @@ import type {
 import * as logService from '../services/logAnalyzerService'
 import { formatBytes } from '../utils/format'
 import { pageContainerSx } from '../utils/pageLayout'
-
-const ACCEPTED_EXTENSIONS = ['.log', '.txt', '.out']
 
 function formatDateTime(ts: string | null): string {
   if (!ts) return ''
@@ -233,11 +232,20 @@ export default function LogAnalyzerPage() {
     [analyses, selectedId],
   )
 
-  const handleUpload = useCallback((fileList: FileList | null) => {
+  // Any filename is accepted (rotated logs often have no .log extension); the content decides.
+  const acceptLogFile = useCallback(async (file: File): Promise<boolean> => {
+    if (await isBinaryFile(file)) {
+      notify(t('logAnalyzer.upload.notTextFile', { name: file.name }), 'error')
+      return false
+    }
+    setPendingFiles([file])
+    return true
+  }, [notify, t])
+
+  const handleUpload = useCallback(async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return
-    setPendingFiles([fileList[0]])
-    setOptionsDialogOpen(true)
-  }, [])
+    if (await acceptLogFile(fileList[0])) setOptionsDialogOpen(true)
+  }, [acceptLogFile])
 
   // Drag and drop handlers
   const handleDragEnter = useCallback((e: React.DragEvent) => {
@@ -268,13 +276,7 @@ export default function LogAnalyzerPage() {
     e.stopPropagation()
     dragCounter.current = 0
     setIsDragging(false)
-    const dt = new DataTransfer()
-    for (const f of Array.from(e.dataTransfer.files)) {
-      if (ACCEPTED_EXTENSIONS.some(ext => f.name.toLowerCase().endsWith(ext))) dt.items.add(f)
-    }
-    if (dt.files.length > 0) {
-      handleUpload(dt.files)
-    }
+    handleUpload(e.dataTransfer.files)
   }, [handleUpload])
 
   const doStartAnalysis = useCallback(async (config: AnalysisConfiguration) => {
@@ -642,7 +644,7 @@ export default function LogAnalyzerPage() {
             </Typography>
             <Button variant="contained" component="label" startIcon={<CloudUpload />} disabled={sse.isRunning} size="large">
               {t('logAnalyzer.upload.selectFiles')}
-              <input type="file" hidden accept=".log,.txt,.out" onChange={(e) => { handleUpload(e.target.files); e.target.value = '' }} />
+              <input type="file" hidden onChange={(e) => { handleUpload(e.target.files); e.target.value = '' }} />
             </Button>
             <Typography variant="caption" color="text.disabled">
               {t('logAnalyzer.upload.supported')}
@@ -657,7 +659,7 @@ export default function LogAnalyzerPage() {
           >
             <Button variant="contained" component="label" startIcon={<CloudUpload />} disabled={sse.isRunning} sx={{ whiteSpace: 'nowrap' }}>
               {t('logAnalyzer.upload.selectFiles')}
-              <input type="file" hidden accept=".log,.txt,.out" onChange={(e) => { handleUpload(e.target.files); e.target.value = '' }} />
+              <input type="file" hidden onChange={(e) => { handleUpload(e.target.files); e.target.value = '' }} />
             </Button>
             <Typography variant="caption" color="text.disabled">
               {t('logAnalyzer.upload.dropzoneHint')}
@@ -988,7 +990,7 @@ export default function LogAnalyzerPage() {
         onClose={() => { setOptionsDialogOpen(false); setPendingFiles([]); setPendingContainer(null) }}
         onStart={handleStartAnalysis}
         files={pendingFiles}
-        onFilesChange={setPendingFiles}
+        onFilesChange={(files) => { if (files.length > 0) void acceptLogFile(files[0]); else setPendingFiles([]) }}
         presets={presets}
         initialConfig={{
           label: '',

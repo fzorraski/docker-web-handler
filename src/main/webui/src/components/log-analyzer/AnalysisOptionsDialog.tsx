@@ -37,8 +37,6 @@ export interface AnalysisConfiguration {
 // ── Constants ──────────────────────────────────────────────────────────────
 
 const STORAGE_KEY = 'log-analyzer-options'
-const ACCEPTED_EXTENSIONS = ['.log', '.txt', '.out']
-
 const ALL_ON: AnalysisOptions = {
   apiCalls: true, jobs: true, failures: true,
   criticalIssues: true, npeAnalysis: true,
@@ -161,11 +159,8 @@ export function AnalysisOptionsDialog({ open, onClose, onStart, files, onFilesCh
   }, [label, options, selectedPreset, slowThreshold, customRegex, customFieldInputs, onStart])
 
   const handleAddFiles = useCallback((fileList: FileList | null) => {
-    if (!fileList) return
-    const valid = Array.from(fileList).filter(f =>
-      ACCEPTED_EXTENSIONS.some(ext => f.name.toLowerCase().endsWith(ext))
-    )
-    if (valid.length > 0) onFilesChange([valid[0]])
+    if (!fileList || fileList.length === 0) return
+    onFilesChange([fileList[0]])
   }, [onFilesChange])
 
   // Drop zone handlers (inside dialog)
@@ -235,7 +230,7 @@ export function AnalysisOptionsDialog({ open, onClose, onStart, files, onFilesCh
                   '&:hover': { borderColor: isDragging ? 'primary.main' : alpha(theme.palette.success.main, 0.6), bgcolor: alpha(theme.palette.success.main, 0.05) },
                 }}
               >
-                <input type="file" hidden accept=".log,.txt,.out" onChange={(e) => { handleAddFiles(e.target.files); e.target.value = '' }} />
+                <input type="file" hidden onChange={(e) => { handleAddFiles(e.target.files); e.target.value = '' }} />
                 <CheckCircleOutline sx={{ fontSize: 28, color: 'success.main' }} />
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   {files.map((f, i) => (
@@ -271,7 +266,7 @@ export function AnalysisOptionsDialog({ open, onClose, onStart, files, onFilesCh
                   '&:hover': { borderColor: 'primary.light', bgcolor: alpha(theme.palette.primary.main, 0.03) },
                 }}
               >
-                <input type="file" hidden accept=".log,.txt,.out" onChange={(e) => { handleAddFiles(e.target.files); e.target.value = '' }} />
+                <input type="file" hidden onChange={(e) => { handleAddFiles(e.target.files); e.target.value = '' }} />
                 <CloudUpload sx={{ fontSize: 36, color: isDragging ? 'primary.main' : 'text.disabled', mb: 1 }} />
                 <Typography variant="body2">
                   <strong>{t('logAnalyzer.upload.selectFiles')}</strong> {t('logAnalyzer.analysisOptions.orDragDrop')}

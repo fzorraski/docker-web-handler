@@ -1196,6 +1196,42 @@ class LogAnalyzerControllerTest {
         assertErrorContains(response, "log line regex is required");
     }
 
+    @Test
+    void upload_compressedFile_returnsBadRequest() throws Exception {
+        byte[] gzip = {0x1F, (byte) 0x8B, 0x08, 0x00, 0x11, 0x22, 0x33, 0x44};
+        MultipartFormDataInput input = mockUploadForm("WILDFLY", "server.log.gz", gzip);
+
+        Response response = controller.uploadAndAnalyze(input);
+
+        assertEquals(400, response.getStatus());
+        assertErrorContains(response, "plain-text");
+    }
+
+    @Test
+    void upload_binaryContentBehindLogExtension_returnsBadRequest() throws Exception {
+        MultipartFormDataInput input = mockUploadForm("WILDFLY", "server.log", new byte[]{'a', 'b', 0, 'c'});
+
+        Response response = controller.uploadAndAnalyze(input);
+
+        assertEquals(400, response.getStatus());
+        assertErrorContains(response, "plain-text");
+    }
+
+    @Test
+    void parseUploadForm_acceptsAnyFilenameAndKeepsTheContent() throws Exception {
+        byte[] content = ("2026-05-11 10:00:00,123 INFO  [app] (thread-1) started\n").repeat(400)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        for (String filename : List.of("server.log.2026-05-11", "server.log.1", "catalina", "app.json")) {
+            var request = controller.parseUploadForm(mockUploadForm("WILDFLY", filename, content));
+            try {
+                assertEquals(List.of(filename), request.getFilenames());
+                assertArrayEquals(content, java.nio.file.Files.readAllBytes(request.getTempFiles().getFirst()));
+            } finally {
+                request.cleanupTempFiles();
+            }
+        }
+    }
+
     // ---- Anomaly Detection ----
 
     @Test

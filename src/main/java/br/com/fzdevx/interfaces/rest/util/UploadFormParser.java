@@ -9,6 +9,7 @@ import br.com.fzdevx.application.dto.AnalysisOptions;
 import br.com.fzdevx.application.dto.AnalyzeLogFileRequest;
 import br.com.fzdevx.domain.model.LogPreset;
 import br.com.fzdevx.domain.shared.InputValidator;
+import br.com.fzdevx.domain.shared.TextContentSniffer;
 import br.com.fzdevx.infrastructure.config.LogPresetProvider;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -131,7 +132,14 @@ public final class UploadFormParser {
 
                 try (InputStream is = filePart.getBody(InputStream.class, null);
                      var out = Files.newOutputStream(tempFile)) {
-                    long size = 0;
+                    byte[] head = is.readNBytes(TextContentSniffer.SAMPLE_LENGTH);
+                    if (TextContentSniffer.looksBinary(head, head.length)) {
+                        throw new IllegalArgumentException("File '" + filename
+                                + "' does not look like a plain-text log (binary, compressed or UTF-16 content)."
+                                + " Extract it or convert it to UTF-8 first.");
+                    }
+                    out.write(head);
+                    long size = head.length;
                     byte[] buf = new byte[8192];
                     int read;
                     while ((read = is.read(buf)) != -1) {
