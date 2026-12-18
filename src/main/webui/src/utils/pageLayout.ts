@@ -11,3 +11,9 @@ export const pageContainerSx = {
   mx: 'auto',
   px: { xs: 1.5, sm: 2, md: 3 },
 } satisfies SxProps<Theme>
+
+/**
+ * For a long table with `stickyHeader`: the header only sticks inside a container that
+ * scrolls, so the table gets its own scroll area instead of growing with the page.
+ */
+export const stickyTableContainerSx = { maxHeight: '70vh', overflowY: 'auto' } as const

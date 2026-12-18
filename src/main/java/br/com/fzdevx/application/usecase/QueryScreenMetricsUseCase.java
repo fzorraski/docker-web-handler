@@ -65,6 +65,21 @@ public class QueryScreenMetricsUseCase {
         return calls;
     }
 
+    /**
+     * Every event as a call named after its screen, the ones without a timestamp included:
+     * totals per screen do not need one, and a time profile counts those it has to leave out.
+     * An event without a screen name goes under the empty name instead of being dropped.
+     */
+    public List<ApiCallPair> asAllCalls(List<ScreenMetric> metrics) {
+        List<ApiCallPair> calls = new ArrayList<>(metrics.size());
+        for (ScreenMetric m : metrics) {
+            calls.add(new ApiCallPair(m.screen() != null ? m.screen() : "", null, m.thread(), m.startTimestamp(),
+                    m.timestamp(), m.durationMs(), -1, false, null, null, m.lineNumber(), m.lineNumber(),
+                    m.sourceFile(), false));
+        }
+        return calls;
+    }
+
     public Map<String, Object> getFilters(List<ScreenMetric> metrics) {
         return Map.of(
                 "actions", distinct(metrics.stream().map(ScreenMetric::action)),

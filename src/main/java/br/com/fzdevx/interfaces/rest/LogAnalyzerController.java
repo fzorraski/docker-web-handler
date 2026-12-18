@@ -65,6 +65,9 @@ public class LogAnalyzerController {
     GetPerformanceInsightsUseCase getPerformanceInsightsUseCase;
 
     @Inject
+    GetTimeProfileUseCase getTimeProfileUseCase;
+
+    @Inject
     QueryLogLinesUseCase queryLogLinesUseCase;
 
     @Inject
@@ -368,12 +371,17 @@ public class LogAnalyzerController {
     @GET
     @Path("/{id}/api-stats/export")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response exportApiStats(@PathParam("id") String id) {
+    public Response exportApiStats(@PathParam("id") String id, @QueryParam("source") String source) {
         if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
         LogAnalysis analysis = analyzeLogFileUseCase.get(id);
         if (analysis == null) return analysisNotFound();
 
-        var export = exportApiStatsUseCase.execute(analysis);
+        if (unknownSource(source)) return badSource();
+
+        // source=screens exports the web-client screen events in the same shape, one "endpoint" per screen.
+        var export = screens(source)
+                ? exportApiStatsUseCase.executeForScreens(analysis, queryScreenMetricsUseCase.asAllCalls(analysis.getScreenMetrics()))
+                : exportApiStatsUseCase.execute(analysis);
         String filename = exportApiStatsUseCase.buildFilename(analysis);
         return Response.ok(export, MediaType.APPLICATION_JSON)
                 .header("Content-Disposition", ContentDispositionHelper.buildAttachmentHeader(filename))
@@ -390,14 +398,46 @@ public class LogAnalyzerController {
         LogAnalysis analysis = analyzeLogFileUseCase.get(id);
         if (analysis == null) return analysisNotFound();
 
+        if (unknownSource(source)) return badSource();
+
         // source=screens plots the web-client screen events instead of the API calls; "endpoint" is then a screen.
-        var calls = "screens".equalsIgnoreCase(source)
+        var calls = screens(source)
                 ? queryScreenMetricsUseCase.asCalls(analysis.getScreenMetrics())
                 : analysis.getApiCalls();
         PerformanceInsights insights = getPerformanceInsightsUseCase.computeInsights(
                 calls, endpoint,
                 analysis.getTimeRangeStart(), analysis.getTimeRangeEnd());
         return Response.ok(insights).build();
+    }
+
+    /**
+     * Traffic folded onto the clock, for comparing two analyses (or two windows of one) by time of day.
+     * {@code from}/{@code to} narrow it to a window, e.g. a single day of a multi-day log.
+     * {@code source=screens} profiles the web-client screen events instead of the API calls;
+     * each "endpoint" of the profile is then a screen.
+     */
+    @GET
+    @Path("/{id}/time-profile")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response getTimeProfile(@PathParam("id") String id,
+                                   @QueryParam("bucketMinutes") Integer bucketMinutes,
+                                   @QueryParam("from") String from,
+                                   @QueryParam("to") String to,
+                                   @QueryParam("source") String source) {
+        if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
+        LogAnalysis analysis = analyzeLogFileUseCase.get(id);
+        if (analysis == null) return analysisNotFound();
+        if (unknownSource(source)) return badSource();
+        // Untimed screen events are passed on too: the profile leaves them out and says how many.
+        var calls = screens(source)
+                ? queryScreenMetricsUseCase.asAllCalls(analysis.getScreenMetrics())
+                : analysis.getApiCalls();
+        try {
+            return Response.ok(getTimeProfileUseCase.execute(calls, bucketMinutes, from, to)).build();
+        } catch (IllegalArgumentException e) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity(Map.of("error", e.getMessage())).build();
+        }
     }
 
     @GET
@@ -1054,6 +1094,21 @@ public class LogAnalyzerController {
     }
 
     // ---- Helpers ----
+
+    /** Whether the request asks for the web-client screen events instead of the API calls. */
+    private static boolean screens(String source) {
+        return "screens".equalsIgnoreCase(source);
+    }
+
+    /** Anything but an absent source, "api" or "screens": a typo must not quietly answer with API data. */
+    private static boolean unknownSource(String source) {
+        return source != null && !source.isBlank() && !screens(source) && !"api".equalsIgnoreCase(source);
+    }
+
+    private static Response badSource() {
+        return Response.status(Response.Status.BAD_REQUEST)
+                .entity(Map.of("error", "source must be 'api' or 'screens'.")).build();
+    }
 
     private Response featureDisabled() {
         return Response.status(Response.Status.FORBIDDEN)

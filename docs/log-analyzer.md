@@ -245,6 +245,31 @@ Compare endpoint performance between two log analyses to measure optimization im
 - **Downloadable report:** HTML comparison report with insights table and verdict badges — reflects current filters
 - **Access:** Navigate to `/compare` (no navbar link)
 
+#### Comparing by time of day
+
+Two more tabs on the compare page answer "when" and "what changed in how the system is used". They need the individual calls, so both sides must be loaded from an active analysis; an imported JSON file only carries totals.
+
+- **Timeline tab:** both sides are folded onto the clock and lined up bucket by bucket (13:00 of one day next to 13:00 of the other), with 5 min, 15 min, 30 min or 1 h buckets. Two charts (requests per bucket, average or P95 response time per bucket) and a table with calls, average and P95 per side. The difference in calls is shown as an absolute number and a percentage, for example `+120 (+35.0%)`; the Usage mix has the same column.
+  - **Load:** "B more load" / "B less load" when B's calls differ from A's by more than 10%, otherwise "Same load".
+  - **Speed:** "B Slower" / "B Faster" when the average differs by more than 5%.
+  - **Slower without more load:** B is slower in a bucket where it did not receive more requests, so volume does not explain the slowdown. These buckets are counted above the table; click the count to list only them, and again to list all. A bucket is only flagged when both sides have at least 5 calls in it.
+  - Click a row to open the Usage mix for that bucket.
+- **Usage mix tab:** for each endpoint, its share of all calls on each side and the change in percentage points, plus average duration per side. Shares are compared instead of raw counts, so a busier day does not make every endpoint look "more used". An endpoint is "More used in B" / "Less used in B" when its share moves by at least 1 point; "New in B" / "Gone in B" when only one side called it. The **Window** selector restricts the mix to a part of the day (for example 13:00 to 15:00); see *Window* below. The **Endpoint** list narrows the tab to one endpoint. The two over-the-day charts (requests and average response time per bucket) follow that choice, so they show when the endpoint was called more on each side; the window is shaded on them. With one endpoint selected the charts show the average only, because P95 is kept per bucket and not per endpoint.
+- **Findings panel:** above both tabs, the comparison stated as sentences, for the whole day or the selected window. Click its title to collapse or expand it; the choice is remembered in the browser. Collapsed, it keeps one line with the change in calls and in speed. Expanded, it names the file behind A and B:
+  - how many more or fewer calls B handled, and whether B is slower or faster overall;
+  - where a speed difference comes from: the part caused by endpoints responding at a different speed, and the part caused by a different mix of endpoints (B's mix priced at A's per-endpoint averages). An endpoint only B calls counts as mix;
+  - slow calls on each side, and the busiest time bucket of each side;
+  - how many buckets are slower without more load and which is the worst, or the biggest slowdown when more load does accompany it;
+  - the three endpoints that add the most time in B and the three that save the most, ranked by total time (calls in B × change in average) and not by percentage, so a rarely called endpoint does not outrank a busy one;
+  - the three endpoints used more and the three used less.
+  Speed findings ignore buckets and endpoints with fewer than 5 calls on either side.
+- **Window:** on both tabs, **From** and **To** pick a period of the day in bucket steps; From is included and To is not. Dragging across either over-the-day chart (also in full screen) sets the same window; a plain click on a chart selects nothing. It applies to both sides. With no window the selectors show how far the data goes and a "Whole day" chip is displayed; with a window the chip shows the period and its length (`13:00 – 15:00 · 2 h`) and **Clear window** removes it. The findings and the tables cover only the window; the charts keep the whole day and shade it; the Timeline table lists only the buckets inside it. Changing the bucket width keeps the window, widened outwards to the new boundaries. Replacing a source or switching between API calls and Screens clears the window, with a notice. The Endpoints tab is not affected.
+- **Days:** when a side's log covers more than one day, a day selector appears for that side. Without a day selected, the side is shown as its average day (calls and slow calls divided by the number of days), so several days of traffic do not read as several times the load; P95 is still that of all the days. The calls columns are then headed "calls / day" and the findings panel says which side is averaged; the 5-call minimum is checked against the calls really observed, not the average. Loading the same analysis on both sides and picking a different day on each compares two days of one log.
+- **Screens:** when a loaded analysis has screen metrics, an **API calls / Screens** switch appears beside the tabs and applies to all three. With **Screens** the first tab compares the totals per screen (calls, average, P95; nothing counts as slow; events without a timestamp are counted here, while the time tabs leave them out and say how many) and its report covers the screens, and the time tabs run the same comparison on the web-client screen events: each screen takes the place of an endpoint, the load is the number of events and the speed is their duration. Switching clears the day and the window. Screen events have no slow-call flag, so that finding is not shown.
+- **Charts:** each over-the-day chart has a full-screen button in its top right corner; Esc or the same button closes it. The response-time chart has a **Cut peaks** switch, off by default, that ends the scale below extreme peaks so the rest of the day stays readable; a cut peak is drawn on the top line (hover it for the real value). The switch only appears when there is such a peak. When the two sides share no time of day (for example a morning log against an afternoon log), a warning says so, because no bucket can then be compared.
+- **Left out:** calls without a request timestamp. P95 is shown per bucket only, because it cannot be combined across a window.
+- **API:** `GET /api/logs/analyzer/{id}/time-profile?bucketMinutes=15&from=&to=&source=` returns one side's profile; `GET /api/logs/analyzer/{id}/api-stats/export?source=screens` returns the per-screen totals in the stats-export shape (`source=screens` for the screen metrics; `bucketMinutes`: 5, 10, 15, 30 or 60; `from` inclusive and `to` exclusive, ISO local date-time). The 150 most-called endpoints keep their own name; any others are grouped into one `(other endpoints)` slice per bucket and counted in `foldedEndpoints`, which the Usage mix tab mentions. Because each side picks its own 150, the page moves an endpoint named on one side only into that group when the other side grouped anything, so it is not reported as new or gone; the group itself is never named in a finding.
+
 ---
 
 ## Presets
@@ -584,6 +609,7 @@ GET /api/logs/analyzer/{id}/system-health?bucketSize=300&metric=count
 GET  /api/logs/analyzer/{id}/report/compact     - Download compact HTML report
 GET  /api/logs/analyzer/{id}/report/complete     - Download complete HTML report
 GET  /api/logs/analyzer/{id}/api-stats/export    - Download endpoint stats as JSON
+GET  /api/logs/analyzer/{id}/time-profile        - Time-of-day traffic profile (compare by time)
 POST /api/logs/analyzer/compare-stats            - Generate HTML comparison report
      Body: {"labelA":"...","labelB":"...","endpointsA":[...],"endpointsB":[...]}
 ```

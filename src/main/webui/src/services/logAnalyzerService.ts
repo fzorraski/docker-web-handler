@@ -871,8 +871,9 @@ export function getReportUrl(id: string, type: 'compact' | 'complete'): string {
   return `${API}/${id}/report/${type}`
 }
 
-export function getStatsExportUrl(id: string): string {
-  return `${API}/${id}/api-stats/export`
+/** `source` "screens" exports the screen metrics in the same shape: each endpoint is then a screen. */
+export function getStatsExportUrl(id: string, source: InsightsSource = 'api'): string {
+  return `${API}/${id}/api-stats/export${source === 'screens' ? '?source=screens' : ''}`
 }
 
 export interface StatsExport {
@@ -882,6 +883,51 @@ export interface StatsExport {
   timeRangeStart: string | null
   timeRangeEnd: string | null
   endpoints: EndpointStats[]
+}
+
+/** API traffic of one analysis folded onto the clock. Mirrors the backend's TimeProfile record. */
+export interface TimeProfile {
+  version: number
+  bucketMinutes: number
+  from: string | null
+  to: string | null
+  /** dates that contributed calls; more than one means the buckets add several days together */
+  days: { date: string; calls: number }[]
+  /** non-empty buckets only, ascending */
+  buckets: TimeProfileBucket[]
+  callsWithoutTimestamp: number
+  /** rarely called endpoints grouped into the "(other endpoints)" slice; 0 when none were */
+  foldedEndpoints?: number
+  /** set in the browser only: the buckets are an average over this many days (see averagePerDay) */
+  averagedDays?: number
+}
+
+export interface TimeProfileBucket {
+  minuteOfDay: number
+  calls: number
+  totalDurationMs: number
+  p95DurationMs: number
+  maxDurationMs: number
+  slowCalls: number
+  endpoints: { endpoint: string; calls: number; totalDurationMs: number; slowCalls: number }[]
+}
+
+/** ISO local date-times; `from` is inclusive and `to` exclusive. */
+export interface TimeWindow {
+  from?: string
+  to?: string
+}
+
+/** `source` "screens" profiles the screen metrics instead of the API calls: each endpoint is then a screen. */
+export async function getTimeProfile(
+  id: string, bucketMinutes: number, window?: TimeWindow, source: InsightsSource = 'api',
+): Promise<TimeProfile> {
+  const q = new URLSearchParams({ bucketMinutes: String(bucketMinutes) })
+  if (source === 'screens') q.set('source', source)
+  if (window?.from) q.set('from', window.from)
+  if (window?.to) q.set('to', window.to)
+  const res = await fetchWithAuth(`${API}/${id}/time-profile?${q}`)
+  return handleResponse(res)
 }
 
 export async function compareStats(

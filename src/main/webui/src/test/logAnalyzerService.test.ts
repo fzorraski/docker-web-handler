@@ -8,6 +8,7 @@ import {
   getCustomFieldResults,
   getAnomalyDetection,
   getAnomalySignalTypes,
+  getTimeProfile,
 } from '../services/logAnalyzerService'
 import {
   prepareLogAnalysis,
@@ -515,6 +516,32 @@ describe('logAnalyzerService', () => {
 
       // Should not throw — fire-and-forget
       await expect(setLogAnalysisViewing('t', 'a')).resolves.toBeUndefined()
+    })
+  })
+
+  // ---- getTimeProfile ----
+
+  describe('getTimeProfile', () => {
+    const urlOf = () => String(mockFetch.mock.calls[0][0])
+
+    it('asks for the bucket width alone by default', async () => {
+      mockFetch.mockReturnValueOnce(jsonResponse({ buckets: [] }))
+      await getTimeProfile('abc', 15)
+      expect(urlOf()).toMatch(/\/abc\/time-profile\?bucketMinutes=15$/)
+    })
+
+    it('adds the window and the screens source when given', async () => {
+      mockFetch.mockReturnValueOnce(jsonResponse({ buckets: [] }))
+      await getTimeProfile('abc', 60, { from: '2026-05-15T00:00:00', to: '2026-05-16T00:00:00' }, 'screens')
+      const query = new URLSearchParams(urlOf().split('?')[1])
+      expect(Object.fromEntries(query)).toEqual({
+        bucketMinutes: '60', from: '2026-05-15T00:00:00', to: '2026-05-16T00:00:00', source: 'screens',
+      })
+    })
+
+    it('rejects when the server refuses', async () => {
+      mockFetch.mockReturnValueOnce(jsonResponse({ error: 'bucketMinutes must be one of 5, 10, 15, 30, 60.' }, false))
+      await expect(getTimeProfile('abc', 7)).rejects.toThrow()
     })
   })
 })

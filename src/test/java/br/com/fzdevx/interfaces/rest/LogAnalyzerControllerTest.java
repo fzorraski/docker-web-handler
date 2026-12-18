@@ -84,6 +84,8 @@ class LogAnalyzerControllerTest {
     @Spy QueryApiCallsUseCase queryApiCallsUseCase;
     @Spy ExportApiStatsUseCase exportApiStatsUseCase;
     @Spy GetPerformanceInsightsUseCase getPerformanceInsightsUseCase;
+    @Spy GetTimeProfileUseCase getTimeProfileUseCase;
+    @Spy br.com.fzdevx.application.usecase.QueryScreenMetricsUseCase queryScreenMetricsUseCase;
     @Spy QueryLogLinesUseCase queryLogLinesUseCase;
     @Spy GetThreadSummaryUseCase getThreadSummaryUseCase;
     @Spy QueryJobExecutionsUseCase queryJobExecutionsUseCase;
@@ -1663,7 +1665,7 @@ class LogAnalyzerControllerTest {
         LogAnalysis analysis = buildSampleAnalysis();
         when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
 
-        Response response = controller.exportApiStats(analysis.getId());
+        Response response = controller.exportApiStats(analysis.getId(), null);
 
         assertEquals(200, response.getStatus());
         Map<String, Object> body = (Map<String, Object>) response.getEntity();
@@ -1677,10 +1679,72 @@ class LogAnalyzerControllerTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void exportApiStats_screensSource_exportsOneEntryPerScreen() {
+        LogAnalysis analysis = buildSampleAnalysis();
+        analysis.setScreenMetrics(List.of(
+                screenEvent(analysis.getTimeRangeStart().plusMinutes(1), 1500, "OK"),
+                screenEvent(analysis.getTimeRangeStart().plusMinutes(2), 500, "ERROR")), false);
+        when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
+
+        Response response = controller.exportApiStats(analysis.getId(), "screens");
+
+        assertEquals(200, response.getStatus());
+        List<EndpointStats> endpoints = (List<EndpointStats>) ((Map<String, Object>) response.getEntity()).get("endpoints");
+        assertEquals(1, endpoints.size());
+        EndpointStats screen = endpoints.getFirst();
+        assertEquals("CustomerOrder", screen.endpoint());
+        assertEquals(2, screen.callCount());
+        assertEquals(1000.0, screen.avgDurationMs());
+        assertEquals(0, screen.slowCount());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void exportApiStats_screensSource_countsEventsWithoutTimestampOrScreen() {
+        LogAnalysis analysis = buildSampleAnalysis();
+        analysis.setScreenMetrics(List.of(
+                screenEvent(analysis.getTimeRangeStart().plusMinutes(1), 1500, "OK"),
+                screenEvent(null, 500, "OK")), false);
+        when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
+
+        Response response = controller.exportApiStats(analysis.getId(), "screens");
+
+        List<EndpointStats> endpoints = (List<EndpointStats>) ((Map<String, Object>) response.getEntity()).get("endpoints");
+        assertEquals(2, endpoints.getFirst().callCount());
+    }
+
+    @Test
+    void getTimeProfile_screensSource_reportsEventsWithoutTimestamp() {
+        LogAnalysis analysis = buildSampleAnalysis();
+        analysis.setScreenMetrics(List.of(
+                screenEvent(analysis.getTimeRangeStart().plusMinutes(1), 1500, "OK"),
+                screenEvent(null, 500, "OK")), false);
+        when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
+
+        TimeProfile profile = (TimeProfile) controller.getTimeProfile(analysis.getId(), 60, null, null, "screens").getEntity();
+
+        assertEquals(1, profile.callsWithoutTimestamp());
+        assertEquals(1, profile.buckets().stream().mapToLong(TimeProfile.Bucket::calls).sum());
+    }
+
+    @Test
+    void unknownSource_isRejectedInsteadOfAnsweringWithApiData() {
+        LogAnalysis analysis = buildSampleAnalysis();
+        when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
+
+        assertEquals(400, controller.exportApiStats(analysis.getId(), "screen").getStatus());
+        assertEquals(400, controller.getTimeProfile(analysis.getId(), 60, null, null, "telas").getStatus());
+        assertEquals(400, controller.getPerformanceInsights(analysis.getId(), null, "screen").getStatus());
+        assertEquals(200, controller.exportApiStats(analysis.getId(), "API").getStatus());
+        assertEquals(200, controller.exportApiStats(analysis.getId(), " ").getStatus());
+    }
+
+    @Test
     void exportApiStats_notFound_returns404() {
         when(analyzeLogFileUseCase.get("nonexistent")).thenReturn(null);
 
-        Response response = controller.exportApiStats("nonexistent");
+        Response response = controller.exportApiStats("nonexistent", null);
 
         assertEquals(404, response.getStatus());
     }
@@ -1688,7 +1752,7 @@ class LogAnalyzerControllerTest {
     @Test
     void exportApiStats_disabled_returns403() {
         when(runtimeSettings.isLogAnalyzerEnabled()).thenReturn(false);
-        Response response = controller.exportApiStats("id");
+        Response response = controller.exportApiStats("id", null);
         assertEquals(403, response.getStatus());
     }
 
@@ -1699,7 +1763,7 @@ class LogAnalyzerControllerTest {
         analysis.setLabel("production-server");
         when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
 
-        Response response = controller.exportApiStats(analysis.getId());
+        Response response = controller.exportApiStats(analysis.getId(), null);
 
         assertEquals(200, response.getStatus());
         Map<String, Object> body = (Map<String, Object>) response.getEntity();
@@ -1766,6 +1830,70 @@ class LogAnalyzerControllerTest {
     // ======================================================================
     // Characterization tests — Performance Insights
     // ======================================================================
+
+    @Test
+    void getTimeProfile_disabled_returnsForbidden() {
+        when(runtimeSettings.isLogAnalyzerEnabled()).thenReturn(false);
+        assertEquals(403, controller.getTimeProfile(ANALYSIS_ID, null, null, null, null).getStatus());
+    }
+
+    @Test
+    void getTimeProfile_notFound_returns404() {
+        when(analyzeLogFileUseCase.get("nonexistent")).thenReturn(null);
+        assertEquals(404, controller.getTimeProfile("nonexistent", null, null, null, null).getStatus());
+    }
+
+    @Test
+    void getTimeProfile_defaultsTo15MinuteBucketsOverTheWholeAnalysis() {
+        var analysis = buildSampleAnalysis();
+        when(analyzeLogFileUseCase.get(ANALYSIS_ID)).thenReturn(analysis);
+
+        Response response = controller.getTimeProfile(ANALYSIS_ID, null, null, " ", null);
+
+        assertEquals(200, response.getStatus());
+        TimeProfile profile = (TimeProfile) response.getEntity();
+        assertEquals(15, profile.bucketMinutes());
+        assertEquals(analysis.getApiCalls().size(),
+                profile.buckets().stream().mapToLong(TimeProfile.Bucket::calls).sum());
+        assertEquals(10 * 60, profile.buckets().getFirst().minuteOfDay());
+        assertNull(profile.from());
+    }
+
+    @Test
+    void getTimeProfile_appliesTheWindow() {
+        when(analyzeLogFileUseCase.get(ANALYSIS_ID)).thenReturn(buildSampleAnalysis());
+
+        Response response = controller.getTimeProfile(ANALYSIS_ID, 60, "2025-06-16T00:00:00", "2025-06-17T00:00:00", null);
+
+        assertEquals(200, response.getStatus());
+        assertTrue(((TimeProfile) response.getEntity()).buckets().isEmpty());
+    }
+
+    @Test
+    void getTimeProfile_screensSource_profilesTheScreenEventsByScreen() {
+        LogAnalysis analysis = buildSampleAnalysis();
+        analysis.setScreenMetrics(List.of(
+                screenEvent(analysis.getTimeRangeStart().plusMinutes(1), 1500, "OK"),
+                screenEvent(analysis.getTimeRangeStart().plusMinutes(1), 500, "ERROR")), false);
+        when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
+
+        Response response = controller.getTimeProfile(analysis.getId(), 60, null, null, "screens");
+
+        assertEquals(200, response.getStatus());
+        TimeProfile profile = (TimeProfile) response.getEntity();
+        assertEquals(2, profile.buckets().stream().mapToLong(TimeProfile.Bucket::calls).sum());
+        assertEquals(List.of("CustomerOrder"), profile.buckets().stream()
+                .flatMap(b -> b.endpoints().stream()).map(TimeProfile.EndpointSlice::endpoint).distinct().toList());
+    }
+
+    @Test
+    void getTimeProfile_badInput_returnsBadRequest() {
+        when(analyzeLogFileUseCase.get(ANALYSIS_ID)).thenReturn(buildSampleAnalysis());
+
+        assertEquals(400, controller.getTimeProfile(ANALYSIS_ID, 7, null, null, null).getStatus());
+        assertEquals(400, controller.getTimeProfile(ANALYSIS_ID, 15, "yesterday", null, null).getStatus());
+        assertEquals(400, controller.getTimeProfile(ANALYSIS_ID, 15, "2025-06-16T00:00:00", "2025-06-15T00:00:00", null).getStatus());
+    }
 
     @Test
     void getPerformanceInsights_disabled_returnsForbidden() {
