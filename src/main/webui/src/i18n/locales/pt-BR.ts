@@ -1530,7 +1530,6 @@ const ptBR: typeof en = {
       dropzone: 'Arraste e solte arquivos de log aqui, ou clique para selecionar',
       dropzoneActive: 'Solte os arquivos aqui para analisar',
       dropzoneHint: 'ou arraste e solte arquivos aqui',
-      supported: 'Aceita qualquer arquivo de log em texto puro, com qualquer extensão',
       notTextFile: '{{name}} não parece ser um log em texto puro (conteúdo binário, compactado ou UTF-16). Extraia o arquivo ou converta-o para UTF-8 antes.',
       viewers: '{{count}} outro(s) visualizando',
       uploadedAt: 'Enviado em',

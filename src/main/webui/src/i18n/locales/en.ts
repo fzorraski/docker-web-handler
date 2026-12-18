@@ -1529,7 +1529,6 @@ const en = {
       dropzone: 'Drag & drop log files here, or click to browse',
       dropzoneActive: 'Drop files here to analyze',
       dropzoneHint: 'or drag & drop files here',
-      supported: 'Accepts any plain-text log file, whatever its extension',
       notTextFile: '{{name}} does not look like a plain-text log (binary, compressed or UTF-16 content). Extract it or convert it to UTF-8 first.',
       viewers: '{{count}} other viewer(s)',
       uploadedAt: 'Uploaded at',

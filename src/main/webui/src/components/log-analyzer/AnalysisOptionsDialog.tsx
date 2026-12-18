@@ -271,9 +271,6 @@ export function AnalysisOptionsDialog({ open, onClose, onStart, files, onFilesCh
                 <Typography variant="body2">
                   <strong>{t('logAnalyzer.upload.selectFiles')}</strong> {t('logAnalyzer.analysisOptions.orDragDrop')}
                 </Typography>
-                <Typography variant="caption" color="text.disabled">
-                  {t('logAnalyzer.upload.supported')}
-                </Typography>
               </Box>
             )}
 

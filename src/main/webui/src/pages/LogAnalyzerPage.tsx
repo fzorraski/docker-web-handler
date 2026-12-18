@@ -646,9 +646,6 @@ export default function LogAnalyzerPage() {
               {t('logAnalyzer.upload.selectFiles')}
               <input type="file" hidden onChange={(e) => { handleUpload(e.target.files); e.target.value = '' }} />
             </Button>
-            <Typography variant="caption" color="text.disabled">
-              {t('logAnalyzer.upload.supported')}
-            </Typography>
           </Stack>
         )}
 

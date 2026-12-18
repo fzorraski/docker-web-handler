@@ -1530,7 +1530,6 @@ const es: typeof en = {
       dropzone: 'Arrastra y suelta archivos de log aquí, o haz clic para seleccionar',
       dropzoneActive: 'Suelta los archivos aquí para analizar',
       dropzoneHint: 'o arrastra y suelta archivos aquí',
-      supported: 'Acepta cualquier archivo de log en texto plano, con cualquier extensión',
       notTextFile: '{{name}} no parece ser un log en texto plano (contenido binario, comprimido o UTF-16). Extrae el archivo o conviértelo a UTF-8 antes.',
       viewers: '{{count}} otro(s) viendo',
       uploadedAt: 'Subido el',
