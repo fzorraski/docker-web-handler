@@ -11,5 +11,8 @@ public record LogLineResponse(
         String message,
         String sourceFile,
         boolean messageTruncated,
-        int messageSize
+        int messageSize,
+        boolean contextLine,
+        /** Index of the line among all the lines of the analysis: unique, unlike lineNumber in multi-file analyses; -1 when unknown. */
+        int position
 ) {}

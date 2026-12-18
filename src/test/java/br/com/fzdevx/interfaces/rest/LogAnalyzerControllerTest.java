@@ -375,7 +375,7 @@ class LogAnalyzerControllerTest {
     void getLines_disabled_returnsForbidden() {
         when(runtimeSettings.isLogAnalyzerEnabled()).thenReturn(false);
 
-        Response response = controller.getLines(ANALYSIS_ID, null, null, null, null, 0, 100);
+        Response response = controller.getLines(ANALYSIS_ID, lineFilter(null, null, null, null), 0, 100);
 
         assertEquals(403, response.getStatus());
     }
@@ -478,7 +478,7 @@ class LogAnalyzerControllerTest {
     void getLines_notFound_returns404() {
         when(analyzeLogFileUseCase.get("nonexistent")).thenReturn(null);
 
-        Response response = controller.getLines("nonexistent", null, null, null, null, 0, 100);
+        Response response = controller.getLines("nonexistent", lineFilter(null, null, null, null), 0, 100);
 
         assertEquals(404, response.getStatus());
     }
@@ -713,7 +713,7 @@ class LogAnalyzerControllerTest {
         LogAnalysis analysis = buildSampleAnalysis();
         when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
 
-        Response response = controller.getLines(analysis.getId(), null, null, null, null, 0, 100);
+        Response response = controller.getLines(analysis.getId(), lineFilter(null, null, null, null), 0, 100);
 
         assertEquals(200, response.getStatus());
         Map<String, Object> entity = (Map<String, Object>) response.getEntity();
@@ -2714,7 +2714,7 @@ class LogAnalyzerControllerTest {
         LogAnalysis analysis = buildSampleAnalysis();
         when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
 
-        Response response = controller.getLines(analysis.getId(), "http-thread-1", null, null, null, 0, 100);
+        Response response = controller.getLines(analysis.getId(), lineFilter("http-thread-1", null, null, null), 0, 100);
 
         assertEquals(200, response.getStatus());
         Map<String, Object> entity = (Map<String, Object>) response.getEntity();
@@ -2729,7 +2729,7 @@ class LogAnalyzerControllerTest {
         LogAnalysis analysis = buildSampleAnalysis();
         when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
 
-        Response response = controller.getLines(analysis.getId(), null, "ERROR", null, null, 0, 100);
+        Response response = controller.getLines(analysis.getId(), lineFilter(null, "ERROR", null, null), 0, 100);
 
         assertEquals(200, response.getStatus());
         Map<String, Object> entity = (Map<String, Object>) response.getEntity();
@@ -2744,7 +2744,7 @@ class LogAnalyzerControllerTest {
         LogAnalysis analysis = buildSampleAnalysis();
         when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
 
-        Response response = controller.getLines(analysis.getId(), null, null, "SLOW QUERY", null, 0, 100);
+        Response response = controller.getLines(analysis.getId(), lineFilter(null, null, "SLOW QUERY", null), 0, 100);
 
         assertEquals(200, response.getStatus());
         Map<String, Object> entity = (Map<String, Object>) response.getEntity();
@@ -2759,7 +2759,7 @@ class LogAnalyzerControllerTest {
         LogAnalysis analysis = buildSampleAnalysis();
         when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
 
-        Response response = controller.getLines(analysis.getId(), null, null, null, "Slow query", 0, 100);
+        Response response = controller.getLines(analysis.getId(), lineFilter(null, null, null, "Slow query"), 0, 100);
 
         assertEquals(200, response.getStatus());
         Map<String, Object> entity = (Map<String, Object>) response.getEntity();
@@ -2774,7 +2774,7 @@ class LogAnalyzerControllerTest {
         LogAnalysis analysis = buildSampleAnalysis();
         when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
 
-        Response response = controller.getLines(analysis.getId(), null, null, null, "Slow query,Started", 0, 100);
+        Response response = controller.getLines(analysis.getId(), lineFilter(null, null, null, "Slow query,Started"), 0, 100);
 
         assertEquals(200, response.getStatus());
         Map<String, Object> entity = (Map<String, Object>) response.getEntity();
@@ -2789,7 +2789,7 @@ class LogAnalyzerControllerTest {
         LogAnalysis analysis = buildSampleAnalysis();
         when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
 
-        Response response = controller.getLines(analysis.getId(), null, null, null, "SLOW QUERY", 0, 100);
+        Response response = controller.getLines(analysis.getId(), lineFilter(null, null, null, "SLOW QUERY"), 0, 100);
 
         assertEquals(200, response.getStatus());
         Map<String, Object> entity = (Map<String, Object>) response.getEntity();
@@ -2804,7 +2804,7 @@ class LogAnalyzerControllerTest {
         LogAnalysis analysis = buildSampleAnalysis();
         when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
 
-        Response response = controller.getLines(analysis.getId(), null, null, null, "  ", 0, 100);
+        Response response = controller.getLines(analysis.getId(), lineFilter(null, null, null, "  "), 0, 100);
 
         assertEquals(200, response.getStatus());
         Map<String, Object> entity = (Map<String, Object>) response.getEntity();
@@ -2819,7 +2819,7 @@ class LogAnalyzerControllerTest {
         when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
 
         // Search for "e" matches all 4 lines; exclude "Slow query" removes 1
-        Response response = controller.getLines(analysis.getId(), null, null, "e", "Slow query", 0, 100);
+        Response response = controller.getLines(analysis.getId(), lineFilter(null, null, "e", "Slow query"), 0, 100);
 
         assertEquals(200, response.getStatus());
         Map<String, Object> entity = (Map<String, Object>) response.getEntity();
@@ -2834,7 +2834,7 @@ class LogAnalyzerControllerTest {
         LogAnalysis analysis = buildSampleAnalysis();
         when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
 
-        Response response = controller.getLines(analysis.getId(), null, null, null, " Slow query , started ", 0, 100);
+        Response response = controller.getLines(analysis.getId(), lineFilter(null, null, null, " Slow query , started "), 0, 100);
 
         assertEquals(200, response.getStatus());
         Map<String, Object> entity = (Map<String, Object>) response.getEntity();
@@ -2953,5 +2953,74 @@ class LogAnalyzerControllerTest {
         List<ApiCallPairResponse> data = (List<ApiCallPairResponse>) entity.get("data");
         assertEquals(1, data.size());
         assertEquals("UserResource/getUser", data.getFirst().endpoint());
+    }
+
+    // ======================================================================
+    // Raw log: request of a line, export
+    // ======================================================================
+
+    @Test
+    void findLineRequest_disabledOrUnknown_isRefused() {
+        when(analyzeLogFileUseCase.get("nonexistent")).thenReturn(null);
+        assertEquals(404, controller.findLineRequest("nonexistent", 1, null).getStatus());
+        when(runtimeSettings.isLogAnalyzerEnabled()).thenReturn(false);
+        assertEquals(403, controller.findLineRequest(ANALYSIS_ID, 1, null).getStatus());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void findLineRequest_lineOutsideAnyCall_saysNotFound() {
+        LogAnalysis analysis = buildSampleAnalysis();
+        when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
+
+        Response response = controller.findLineRequest(analysis.getId(), 999_999, null);
+
+        assertEquals(200, response.getStatus());
+        assertEquals(false, ((Map<String, Object>) response.getEntity()).get("found"));
+    }
+
+    @Test
+    void exportLines_disabledOrUnknown_isRefused() {
+        when(analyzeLogFileUseCase.get("nonexistent")).thenReturn(null);
+        assertEquals(404, controller.exportLines("nonexistent", lineFilter(null, null, null, null)).getStatus());
+        when(runtimeSettings.isLogAnalyzerEnabled()).thenReturn(false);
+        assertEquals(403, controller.exportLines(ANALYSIS_ID, lineFilter(null, null, null, null)).getStatus());
+    }
+
+    @Test
+    void exportLines_writesOneTextLinePerFilteredLine() throws Exception {
+        LogAnalysis analysis = buildSampleAnalysis();
+        when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
+
+        Response response = controller.exportLines(analysis.getId(), lineFilter(null, null, null, null));
+
+        assertEquals(200, response.getStatus());
+        assertTrue(String.valueOf(response.getHeaderString("Content-Disposition")).contains("attachment"));
+        var out = new java.io.ByteArrayOutputStream();
+        ((jakarta.ws.rs.core.StreamingOutput) response.getEntity()).write(out);
+        String text = out.toString(java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(analysis.getAllLines().size(), text.split("\n").length);
+        assertTrue(text.contains(analysis.getAllLines().get(0).message()));
+    }
+
+    @Test
+    void exportLines_invalidRegex_isRejectedBeforeStreaming() {
+        LogAnalysis analysis = buildSampleAnalysis();
+        when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
+        var filter = lineFilter(null, null, "(unclosed", null);
+        filter.regex = true;
+
+        assertThrows(br.com.fzdevx.domain.exception.InvalidInputException.class,
+                () -> controller.exportLines(analysis.getId(), filter));
+    }
+
+    private static br.com.fzdevx.interfaces.rest.dto.LogLineFilterParams lineFilter(String thread, String level,
+                                                                                  String search, String exclude) {
+        var filter = new br.com.fzdevx.interfaces.rest.dto.LogLineFilterParams();
+        filter.thread = thread;
+        filter.level = level;
+        filter.search = search;
+        filter.exclude = exclude;
+        return filter;
     }
 }

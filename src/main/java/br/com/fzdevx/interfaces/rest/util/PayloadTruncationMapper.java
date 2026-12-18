@@ -40,6 +40,14 @@ public final class PayloadTruncationMapper {
     }
 
     public static LogLineResponse toResponse(LogLine line, int threshold) {
+        return toResponse(line, threshold, false);
+    }
+
+    public static LogLineResponse toResponse(LogLine line, int threshold, boolean contextLine) {
+        return toResponse(line, threshold, contextLine, -1);
+    }
+
+    public static LogLineResponse toResponse(LogLine line, int threshold, boolean contextLine, int position) {
         String message = line.message();
         int size = message != null ? message.length() : 0;
         boolean truncated = size > threshold;
@@ -53,7 +61,9 @@ public final class PayloadTruncationMapper {
                 truncated ? message.substring(0, threshold) : message,
                 line.sourceFile(),
                 truncated,
-                size
+                size,
+                contextLine,
+                position
         );
     }
 

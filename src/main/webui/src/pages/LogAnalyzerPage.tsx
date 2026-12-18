@@ -28,6 +28,7 @@ import { multilineTooltipProps } from '../components/log-analyzer/tooltipStyles'
 import { ApiCallsTab } from '../components/log-analyzer/ApiCallsTab'
 import { EndpointStatsTab } from '../components/log-analyzer/EndpointStatsTab'
 import { RawLogTab } from '../components/log-analyzer/RawLogTab'
+import { parseLineLink, type LineLink } from '../components/log-analyzer/rawlog/savedFilters'
 import { JobsTab } from '../components/log-analyzer/JobsTab'
 import { ScreenMetricsTab } from '../components/log-analyzer/ScreenMetricsTab'
 import { FailuresTab } from '../components/log-analyzer/FailuresTab'
@@ -92,8 +93,11 @@ export default function LogAnalyzerPage() {
   const [analyses, setAnalyses] = useState<AnalysisSummary[]>([])
   const location = useLocation()
   const locationState = location.state as { analysisId?: string; openUpload?: boolean; containerId?: string; containerName?: string } | null
+  // A link copied from the raw log: ?analysis=<id>&line=<n>&f=<filters>
+  const [lineLink, setLineLink] = useState<LineLink | null>(() => parseLineLink(location.search))
+  const [openRawLogFor, setOpenRawLogFor] = useState<string | null>(() => parseLineLink(location.search)?.analysisId ?? null)
   const [selectedId, setSelectedId] = useState<string | null>(
-    locationState?.analysisId ?? null
+    locationState?.analysisId ?? lineLink?.analysisId ?? null
   )
   const sse = useSseOperation()
   const [analysisTicket, setAnalysisTicket] = useState<string | null>(null)
@@ -540,6 +544,19 @@ export default function LogAnalyzerPage() {
     if (idx >= 0) setActiveTab(idx)
   }, [tabs])
 
+  // A line link opens the raw log of its analysis, once that analysis is listed
+  useEffect(() => {
+    if (openRawLogFor == null || selected?.id !== openRawLogFor || rawLogTabIndex < 0) return
+    setActiveTab(rawLogTabIndex)
+    setOpenRawLogFor(null)
+  }, [openRawLogFor, selected, rawLogTabIndex])
+
+  const handleLineLinkConsumed = useCallback(() => {
+    setLineLink(null)
+    // the address goes back to the plain page, so a reload does not reapply an old position
+    window.history.replaceState(window.history.state, '', window.location.pathname)
+  }, [])
+
   // Switch to rawLog tab when jumpToLine is set
   useEffect(() => {
     if (jumpToLine != null && rawLogTabIndex >= 0) {
@@ -963,7 +980,8 @@ export default function LogAnalyzerPage() {
             {tabs.map((tab, idx) => (
               <Box key={tab.key} sx={{ p: 2, display: idx === activeTab ? 'block' : 'none' }}>
                 {tab.key === 'rawLog'
-                  ? <RawLogTab analysisId={selected!.id} initialLevel={initialLevel} levelCounts={selected!.levelCounts} jumpToLine={jumpToLine} onJumpComplete={handleJumpComplete} highlightRange={jumpToRange} onRangeComplete={handleRangeComplete} active={idx === activeTab} />
+                  ? <RawLogTab analysisId={selected!.id} initialLevel={initialLevel} levelCounts={selected!.levelCounts} timeRangeStart={selected!.timeRangeStart} timeRangeEnd={selected!.timeRangeEnd} jumpToLine={jumpToLine} onJumpComplete={handleJumpComplete} highlightRange={jumpToRange} onRangeComplete={handleRangeComplete}
+                      link={lineLink && lineLink.analysisId === selected!.id ? lineLink : null} onLinkConsumed={handleLineLinkConsumed} active={idx === activeTab} />
                   : tab.key === 'insights'
                     ? <PerformanceInsightsTab analysisId={selected!.id} initialEndpoint={insightsEndpoint} initialTimestamp={insightsTimestamp} initialSource={insightsSource} onEndpointConsumed={handleInsightsConsumed} onGoToApiCalls={handleGoToApiCalls} onGoToScreenEvents={handleGoToScreenEvents} active={idx === activeTab}
                         hasScreenMetrics={selected!.screenMetricCount > 0} defaultSource={selected!.apiCallCount === 0 && selected!.screenMetricCount > 0 ? 'screens' : 'api'} />

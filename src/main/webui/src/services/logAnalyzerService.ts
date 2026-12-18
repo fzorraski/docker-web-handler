@@ -128,6 +128,11 @@ export interface EndpointStats {
 
 export interface LogLine {
   lineNumber: number
+  /**
+   * Index of the line among all the lines of the analysis. Unique, which the line number is not
+   * when several files were analyzed: use it as the key, and the line number only to show.
+   */
+  position: number
   timestamp: string | null
   level: string | null
   logger: string | null
@@ -136,6 +141,8 @@ export interface LogLine {
   sourceFile: string
   messageTruncated: boolean
   messageSize: number
+  /** Shown only as a neighbour of a line that matched the filters. */
+  contextLine?: boolean
 }
 
 export interface OrphanRequest {
@@ -593,15 +600,45 @@ export async function getApiStats(id: string): Promise<EndpointStats[]> {
   return handleResponse(res)
 }
 
+/** Filters shared by every raw log request. `level` takes one group or several separated by commas. */
+export interface LogLineFilter {
+  thread?: string
+  level?: string
+  search?: string
+  exclude?: string
+  regex?: boolean
+  caseSensitive?: boolean
+  timeFrom?: string
+  timeTo?: string
+  context?: number
+  /** Only lines read from this file (analyses composed from several files). */
+  sourceFile?: string
+  /** Line number range, both ends included. */
+  lineFrom?: number
+  lineTo?: number
+}
+
+function lineFilterParams(filter: LogLineFilter, q = new URLSearchParams()): URLSearchParams {
+  if (filter.thread) q.set('thread', filter.thread)
+  if (filter.level) q.set('level', filter.level)
+  if (filter.search) q.set('search', filter.search)
+  if (filter.exclude) q.set('exclude', filter.exclude)
+  if (filter.regex) q.set('regex', 'true')
+  if (filter.caseSensitive) q.set('caseSensitive', 'true')
+  if (filter.timeFrom) q.set('timeFrom', filter.timeFrom)
+  if (filter.timeTo) q.set('timeTo', filter.timeTo)
+  if (filter.context) q.set('context', String(filter.context))
+  if (filter.sourceFile) q.set('sourceFile', filter.sourceFile)
+  if (filter.lineFrom) q.set('lineFrom', String(filter.lineFrom))
+  if (filter.lineTo) q.set('lineTo', String(filter.lineTo))
+  return q
+}
+
 export async function getLines(
   id: string,
-  params: { thread?: string; level?: string; search?: string; exclude?: string; page?: number; size?: number; signal?: AbortSignal } = {},
+  params: LogLineFilter & { page?: number; size?: number; signal?: AbortSignal } = {},
 ): Promise<PaginatedResponse<LogLine>> {
-  const q = new URLSearchParams()
-  if (params.thread) q.set('thread', params.thread)
-  if (params.level) q.set('level', params.level)
-  if (params.search) q.set('search', params.search)
-  if (params.exclude) q.set('exclude', params.exclude)
+  const q = lineFilterParams(params)
   if (params.page != null) q.set('page', String(params.page))
   if (params.size != null) q.set('size', String(params.size))
   const res = await fetchWithAuth(`${API}/${id}/lines?${q}`, { signal: params.signal })
@@ -610,15 +647,105 @@ export async function getLines(
 
 export async function resolveLinePage(
   id: string,
-  params: { line: number; thread?: string; level?: string; search?: string; exclude?: string; size?: number; signal?: AbortSignal },
-): Promise<{ page: number; found: boolean }> {
-  const q = new URLSearchParams({ line: String(params.line) })
-  if (params.thread) q.set('thread', params.thread)
-  if (params.level) q.set('level', params.level)
-  if (params.search) q.set('search', params.search)
-  if (params.exclude) q.set('exclude', params.exclude)
+  params: LogLineFilter & {
+    /** Line number to look for; `lineFile` tells files apart when numbers repeat. */
+    line?: number
+    lineFile?: string
+    /** Or the exact line, by its position in the analysis. */
+    position?: number
+    size?: number
+    signal?: AbortSignal
+  },
+): Promise<{ page: number; found: boolean; position?: number; line?: number }> {
+  const q = lineFilterParams(params)
+  if (params.position != null) q.set('position', String(params.position))
+  else q.set('line', String(params.line ?? 0))
+  if (params.lineFile) q.set('lineFile', params.lineFile)
   if (params.size != null) q.set('size', String(params.size))
   const res = await fetchWithAuth(`${API}/${id}/lines/resolve-page?${q}`, { signal: params.signal })
+  return handleResponse(res)
+}
+
+export interface LogLineMatches {
+  /** Every occurrence, even past the server's list limit. */
+  total: number
+  truncated: boolean
+  /** Line numbers of the occurrences, in order. */
+  lines: number[]
+  /** Position of each of those lines in the filtered list (page = index / page size). */
+  indexes: number[]
+  /** Position of each of those lines in the analysis: what identifies the line. */
+  positions: number[]
+}
+
+/** Occurrences of `find` among the filtered lines; `filter.search` is ignored. */
+export async function findLineMatches(
+  id: string,
+  params: LogLineFilter & { find: string; signal?: AbortSignal },
+): Promise<LogLineMatches> {
+  const q = lineFilterParams({ ...params, search: undefined }, new URLSearchParams({ find: params.find }))
+  const res = await fetchWithAuth(`${API}/${id}/lines/matches?${q}`, { signal: params.signal })
+  return handleResponse(res)
+}
+
+export interface LogLineRequestSpan {
+  found: boolean
+  endpoint?: string
+  thread?: string
+  correlationId?: string | null
+  sourceFile?: string | null
+  fromLine?: number
+  toLine?: number
+  durationMs?: number
+}
+
+/** The API call whose request and response enclose a line on its thread. */
+export async function findLineRequest(id: string, line: number, sourceFile?: string | null): Promise<LogLineRequestSpan> {
+  const q = new URLSearchParams({ line: String(line) })
+  if (sourceFile) q.set('sourceFile', sourceFile)
+  const res = await fetchWithAuth(`${API}/${id}/lines/request?${q}`)
+  return handleResponse(res)
+}
+
+/** Every filtered line as a text file, not only the ones loaded in the viewer. */
+export async function exportLines(id: string, filter: LogLineFilter = {}): Promise<Blob> {
+  const res = await fetchWithAuth(`${API}/${id}/lines/export?${lineFilterParams(filter)}`)
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ error: res.statusText }))
+    throw new Error(apiErrorMessage(body, res.statusText))
+  }
+  return res.blob()
+}
+
+export interface LogLineDensity {
+  /** Filtered lines the slices cover. */
+  total: number
+  errors: number[]
+  warns: number[]
+  /** Line number of the first line of each slice. */
+  firstLines: number[]
+  /** Position in the analysis of the first line of each slice. */
+  firstPositions: number[]
+}
+
+/** Errors and warnings along the filtered lines, cut into equal slices. */
+export async function getLineDensity(
+  id: string,
+  params: LogLineFilter & { slices?: number; signal?: AbortSignal } = {},
+): Promise<LogLineDensity> {
+  const q = lineFilterParams(params)
+  if (params.slices != null) q.set('slices', String(params.slices))
+  const res = await fetchWithAuth(`${API}/${id}/lines/density?${q}`, { signal: params.signal })
+  return handleResponse(res)
+}
+
+/** First filtered line logged at or after `time` (ISO local date-time). */
+export async function resolveLineAtTime(
+  id: string,
+  params: LogLineFilter & { time: string; signal?: AbortSignal },
+): Promise<{ line: number; found: boolean; position?: number }> {
+  const q = lineFilterParams(params, new URLSearchParams({ time: params.time }))
+  const res = await fetchWithAuth(`${API}/${id}/lines/at-time?${q}`, { signal: params.signal })
   return handleResponse(res)
 }
 
@@ -1010,8 +1137,11 @@ export async function downloadOrphanPayload(id: string, line: number): Promise<B
   return res.blob()
 }
 
-export async function downloadLineContent(id: string, line: number): Promise<Blob> {
-  const res = await fetchWithAuth(`${API}/${id}/lines/content?line=${line}`)
+export async function downloadLineContent(id: string, line: number, position?: number): Promise<Blob> {
+  // the position names one line; the number alone is ambiguous when several files were analyzed
+  const q = new URLSearchParams({ line: String(line) })
+  if (position != null && position >= 0) q.set('position', String(position))
+  const res = await fetchWithAuth(`${API}/${id}/lines/content?${q}`)
   if (!res.ok) throw new Error('Download failed')
   return res.blob()
 }

@@ -3,6 +3,9 @@ import {
   getJobFilters,
   getJobs,
   getLines,
+  resolveLinePage,
+  findLineMatches,
+  resolveLineAtTime,
   getApiCalls,
   getOrphanRequests,
   getCustomFieldResults,
@@ -101,6 +104,74 @@ describe('logAnalyzerService', () => {
       mockFetch.mockReturnValue(jsonResponse({ error: 'fail' }, false))
 
       await expect(getJobs('abc')).rejects.toThrow('fail')
+    })
+  })
+
+  // ---- raw log filters ----
+
+  describe('raw log filters', () => {
+    it('sends regex, case, time range and context', async () => {
+      mockFetch.mockReturnValue(jsonResponse({ data: [], total: 0, page: 0, size: 100 }))
+
+      await getLines('abc', {
+        level: 'ERROR,WARN', search: 'time(out)?', regex: true, caseSensitive: true,
+        timeFrom: '2026-12-16T00:00:00', timeTo: '2026-12-16T01:00:00', context: 5,
+      })
+
+      const q = new URL(mockFetch.mock.calls[0][0] as string, 'http://x').searchParams
+      expect(q.get('level')).toBe('ERROR,WARN')
+      expect(q.get('search')).toBe('time(out)?')
+      expect(q.get('regex')).toBe('true')
+      expect(q.get('caseSensitive')).toBe('true')
+      expect(q.get('timeFrom')).toBe('2026-12-16T00:00:00')
+      expect(q.get('timeTo')).toBe('2026-12-16T01:00:00')
+      expect(q.get('context')).toBe('5')
+    })
+
+    it('leaves the options out when they are off', async () => {
+      mockFetch.mockReturnValue(jsonResponse({ data: [], total: 0, page: 0, size: 100 }))
+
+      await getLines('abc', { regex: false, caseSensitive: false, context: 0 })
+
+      const url = mockFetch.mock.calls[0][0] as string
+      expect(url).not.toContain('regex=')
+      expect(url).not.toContain('caseSensitive=')
+      expect(url).not.toContain('context=')
+    })
+
+    it('resolves a line page with the same filters', async () => {
+      mockFetch.mockReturnValue(jsonResponse({ page: 2, found: true }))
+
+      await resolveLinePage('abc', { line: 42, level: 'ERROR', context: 2, size: 1000 })
+
+      const q = new URL(mockFetch.mock.calls[0][0] as string, 'http://x').searchParams
+      expect(mockFetch.mock.calls[0][0]).toContain('/abc/lines/resolve-page?')
+      expect(q.get('line')).toBe('42')
+      expect(q.get('level')).toBe('ERROR')
+      expect(q.get('context')).toBe('2')
+    })
+
+    it('finds matches without turning the text into a filter', async () => {
+      mockFetch.mockReturnValue(jsonResponse({ total: 0, truncated: false, lines: [], indexes: [] }))
+
+      await findLineMatches('abc', { find: 'boom', search: 'ignored', thread: 'main', regex: true })
+
+      const q = new URL(mockFetch.mock.calls[0][0] as string, 'http://x').searchParams
+      expect(mockFetch.mock.calls[0][0]).toContain('/abc/lines/matches?')
+      expect(q.get('find')).toBe('boom')
+      expect(q.has('search')).toBe(false)
+      expect(q.get('thread')).toBe('main')
+      expect(q.get('regex')).toBe('true')
+    })
+
+    it('resolves the line at a time', async () => {
+      mockFetch.mockReturnValue(jsonResponse({ line: 7, found: true }))
+
+      const result = await resolveLineAtTime('abc', { time: '2026-12-16T00:00:04', level: 'INFO' })
+
+      expect(result).toEqual({ line: 7, found: true })
+      expect(mockFetch.mock.calls[0][0]).toContain('/abc/lines/at-time?')
+      expect(mockFetch.mock.calls[0][0]).toContain('level=INFO')
     })
   })
 

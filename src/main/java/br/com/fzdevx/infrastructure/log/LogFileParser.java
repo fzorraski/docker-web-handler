@@ -4,6 +4,7 @@ import br.com.fzdevx.application.dto.AnalysisOptions;
 import br.com.fzdevx.application.port.LogAnalysisPort;
 import br.com.fzdevx.domain.model.*;
 import br.com.fzdevx.domain.shared.EndpointStatsCalculator;
+import br.com.fzdevx.domain.shared.LogLineOrder;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -122,7 +123,7 @@ public class LogFileParser implements LogAnalysisPort {
         }
 
         if (files.size() > 1) {
-            allLines.sort(Comparator.comparing(LogLine::timestamp, Comparator.nullsLast(Comparator.naturalOrder())));
+            LogLineOrder.sortByTime(allLines);
         }
 
         checkCancelled(cancelled);

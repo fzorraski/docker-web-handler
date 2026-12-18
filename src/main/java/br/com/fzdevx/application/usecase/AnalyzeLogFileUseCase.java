@@ -8,6 +8,7 @@ import br.com.fzdevx.infrastructure.log.CriticalIssueDetector;
 import br.com.fzdevx.infrastructure.log.ExceptionAnalyzer;
 import br.com.fzdevx.infrastructure.log.NpeAnalyzer;
 import br.com.fzdevx.domain.shared.EndpointStatsCalculator;
+import br.com.fzdevx.domain.shared.LogLineOrder;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -341,7 +342,7 @@ public class AnalyzeLogFileUseCase {
                 mergedLines.addAll(src.getAllLines());
                 mergedSourceFiles.addAll(src.getSourceFiles());
             }
-            mergedLines.sort(Comparator.comparing(LogLine::timestamp, Comparator.nullsLast(Comparator.naturalOrder())));
+            LogLineOrder.sortByTime(mergedLines);
 
             // Merge metadata
             var apiCalls = new ArrayList<ApiCallPair>();
@@ -523,10 +524,7 @@ public class AnalyzeLogFileUseCase {
             mergedSourceFiles.addAll(src.getSourceFiles());
         }
 
-        mergedLines.sort(Comparator.comparing(
-                LogLine::timestamp,
-                Comparator.nullsLast(Comparator.naturalOrder())
-        ));
+        LogLineOrder.sortByTime(mergedLines);
 
         return buildMergedAnalysis(mergedSourceFiles, mergedLines, sources, preset, slowThresholdMs,
                 options, attribution);

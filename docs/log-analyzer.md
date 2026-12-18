@@ -203,14 +203,33 @@ Exception grouping by type and origin:
 
 Themed log viewer matching the Container Logs Dialog styling:
 
-- **Virtualized rendering:** Uses react-window for efficient display of thousands of lines
-- **Level toggle chips:** Click ERROR, WARN, INFO, SEVERE, FATAL, DEBUG, TRACE chips to filter by level — SEVERE and FATAL appear as separate chips when present
+- **Virtualized rendering:** Uses react-window for efficient display of thousands of lines; the viewer takes the height of the window
+- **Continuous scrolling:** There are no pages. Lines load 500 at a time as you scroll, in both directions; at most 10,000 stay in memory and the farthest are dropped. The footer shows which stretch is loaded and has buttons for the first and last line; the scrollbar covers the loaded stretch, the error map covers the whole log
+- **Columns:** Time, time since the previous line, level, thread, logger and source file can be shown beside the message (columns button). The time-since-previous column (`+2.3s`) turns amber from 5 seconds and red from 1 minute, so pauses stand out. The choice, and word wrap, are remembered in the browser
+- **Level chips:** Click ERROR, WARN, INFO, DEBUG, TRACE to filter; several can be on at once. SEVERE and FATAL count as ERROR, WARNING as WARN; any other level the log uses (FINE, NOTICE, CRITICAL…) gets its own chip
 - **Clickable dashboard levels:** Click any level chip on the dashboard to jump directly to the Raw Log filtered by that level
-- **Word wrap toggle:** Switch between `pre` (virtualized, no wrap) and `pre-wrap` (wrapped) modes
-- **Search:** Debounced text search across log messages
+- **Search — filter or find:** The icon at the left of the search box switches between *filter* (only matching lines are shown) and *find* (every line stays; Enter / Shift+Enter walk through the matches and the box shows "3/128"). Matches are highlighted in both modes
+- **Match case and regular expressions:** The `Aa` and `.*` toggles in the search box. Expressions use Java syntax, are limited to 500 characters and are cut off after 3 seconds. An expression that arrives in a shared link filters the lines but is not highlighted until you edit it, because the browser cannot interrupt a slow one
+- **Exclude:** Comma-separated texts; lines containing any of them are hidden
 - **Thread filter:** Filter by specific thread
-- **Copy all:** Copy visible lines to clipboard
-- **Line numbers:** Shown in the left gutter
+- **Stack traces follow their line:** A level, thread or search filter keeps the stack trace of every line it keeps, since those lines have no level or thread of their own. A search also finds text inside a stack trace, and an exclude text still hides single lines of it; excluding the line itself removes its stack trace too. In an analysis of several files the lines are ordered by time, and a stack trace stays right after the line that logged it
+- **Show one request:** Right-click a line → *Show this request* keeps only the lines of that API call: its thread, from the request line to the response line (the innermost call when calls nest). It needs the call to have been paired by the analysis
+- **Source file:** In an analysis composed from several files, right-click → *Filter by this file*, and the file column shows where each line came from
+- **Time range:** The clock button filters lines between two times, or jumps to a time without hiding anything. Lines without a timestamp (stack traces) follow the line before them
+- **Context lines:** With a filter on, `±N` keeps N neighbouring lines around every match, shown dimmed
+- **Line details:** Click a line to open a panel with its timestamp, level, thread, logger and the whole message (JSON inside the message is formatted; lines cut by `log.analyzer.payload-truncate-threshold` can be loaded in full or downloaded). Ctrl+click (⌘+click) opens the line in another tab of the panel, so several lines stay open; the split button beside the tabs shows up to three of them side by side; the line number in the panel scrolls the log back to that line; the compare button checks the open lines against the leftmost one, or the one named with "Use as reference": as JSON when both carry JSON (key order ignored, array order not), word by word as text otherwise; it says whether each is identical and paints what differs in red and what is equal in green; numbers too large for JavaScript (19-digit ids) are compared and shown digit by digit, not rounded; lines cut by the truncate threshold are loaded in full first; drag the panel's top edge to resize it
+- **Right-click menu:** View details, show in context (clears the filters and stays on the line), bookmark, copy the line (with the columns on screen) or only its message, copy a link to the line, show its request, filter by its thread or file, and highlight / find / filter / exclude the selected text
+- **Highlights:** Double-click a word, or use *Highlight selected text*, to keep it marked everywhere; up to four terms at once, each in its own colour, removed from their chips or all together with Esc
+- **Saved filters:** The star button saves the current search, exclude, levels, thread and file under a name and applies it on any analysis (kept in the browser, up to 30)
+- **Links and bookmarks:** *Copy link to this line* gives an address that opens the analysis on that line with the same filters, for someone who can open the analysis. Bookmarks are kept in the browser per analysis
+- **Download:** The download button saves every line the filters keep as a text file — the whole selection, not only the loaded stretch
+- **Keyboard:** Ctrl+F (⌘F) find, F3 / Shift+F3 next and previous match, Ctrl+G (⌘G) go to line, Esc closes the highlights, then the detail tab
+- **Stack trace folding:** Lines the log pattern does not recognise (stack trace frames, the rest of a multi-line message) collapse under the line that logged them; the `▸ N` button on that line opens them, and the fold button in the toolbar turns folding off. A jump or a found match inside a fold opens it
+- **Error map:** The strip at the right edge shows where errors (red) and warnings (amber) are along the whole filtered log; the frame is the stretch that is loaded, and a click goes to that part
+- **Word wrap toggle:** Wrapped lines are virtualized too, so the page size is the same in both modes
+- **Copy all:** Copies the loaded lines, with the columns on screen
+- **Line numbers:** Shown in the left gutter; click one to bookmark the line. In an analysis of several files the numbers restart in each file, so the viewer tells lines apart by their position in the analysis (`position` in the API): bookmarks, folds, detail tabs and jumps never mix two lines that share a number. A number typed in "go to line" goes to the first line with that number
+- **How to use:** The `?` button in the toolbar opens a short guide to the viewer: search and filters, moving around, line details and comparison, the right-click menu, view options and keyboard shortcuts
 
 ### Multi-File Composition
 
@@ -570,7 +589,13 @@ Query params:
 ```
 GET /api/logs/analyzer/{id}/api-calls?endpoint=&thread=&search=&sort=time&sortDir=asc&page=0&size=50
 GET /api/logs/analyzer/{id}/api-stats
-GET /api/logs/analyzer/{id}/lines?thread=&level=&search=&page=0&size=500
+GET /api/logs/analyzer/{id}/lines?thread=&level=&search=&exclude=&regex=false&caseSensitive=false&timeFrom=&timeTo=&context=0&sourceFile=&lineFrom=0&lineTo=0&page=0&size=500
+GET /api/logs/analyzer/{id}/lines/resolve-page?line=120&lineFile=&position=&size=1000   (same filters; page and position of the line, found by number — within lineFile when given — or by position)
+GET /api/logs/analyzer/{id}/lines/matches?find=timeout               (same filters except search; line numbers and positions of the matches, first 10,000)
+GET /api/logs/analyzer/{id}/lines/at-time?time=2026-03-30T10:00:00   (same filters; first line at or after the time)
+GET /api/logs/analyzer/{id}/lines/density?slices=200                 (same filters; errors and warnings per slice of the filtered lines)
+GET /api/logs/analyzer/{id}/lines/request?line=120&sourceFile=       (the paired API call around the line: thread, sourceFile, fromLine, toLine; sourceFile tells files apart when line numbers repeat)
+GET /api/logs/analyzer/{id}/lines/export                             (same filters; every filtered line as text/plain)
 GET /api/logs/analyzer/{id}/lines/range?from=0&to=100
 GET /api/logs/analyzer/{id}/threads
 GET /api/logs/analyzer/{id}/endpoints
@@ -636,7 +661,7 @@ DELETE /api/logs/analyzer/{id}          - Remove analysis
    - **Advanced tab:** Override regex patterns, configure sensitive fields, add custom field extractors
 4. Click **Start Analysis** to begin processing
 5. After analysis, the **dashboard** shows summary cards (Total Lines, API Calls, Orphan Requests, Threads, Endpoints, Errors, Jobs, Failures, Critical Issues, Exceptions, and any custom field counts)
-6. **Level distribution chips** show log level counts — click any chip to jump to the Raw Log filtered by that level (SEVERE and FATAL appear separately when present)
+6. **Level distribution chips** show log level counts — click any chip to jump to the Raw Log filtered by that level (SEVERE and FATAL appear separately when present; in the Raw Log they filter as ERROR)
 7. **Report button** on the dashboard provides compact and complete HTML report downloads
 8. **Tabs** provide detailed views:
 
@@ -646,7 +671,7 @@ DELETE /api/logs/analyzer/{id}          - Remove analysis
    - **Performance Insights** — time-bucketed response time analysis with drill-down by endpoint and time window, brush zoom
    - **Anomaly Detection** — statistical anomaly detection with configurable signal types, methods, and correlation analysis (experimental)
    - **System Health** — multi-signal dual-axis timeline showing all detected signals over time (experimental)
-   - **Raw Log** — virtualized log viewer with level chips (including SEVERE/FATAL when present), search, thread filter, word wrap, and copy
+   - **Raw Log** — virtualized log viewer with optional time/level/thread/logger columns, level chips, filter or find with regex, time range, context lines, line details, word wrap, and copy
 
    **Conditional (shown when data exists):**
    - **Critical Issues** — grouped critical log patterns with burst detection and text search (if critical issues found)

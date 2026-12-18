@@ -15,8 +15,10 @@ import br.com.fzdevx.domain.model.anomaly.*;
 import br.com.fzdevx.domain.model.auth.Permission;
 import br.com.fzdevx.domain.shared.InputValidator;
 import br.com.fzdevx.infrastructure.config.LogPresetProvider;
+import br.com.fzdevx.interfaces.rest.dto.LogLineFilterParams;
 import br.com.fzdevx.interfaces.rest.util.AnalysisSummaryMapper;
 import br.com.fzdevx.interfaces.rest.util.ContentDispositionHelper;
+import br.com.fzdevx.interfaces.rest.util.LogLineTextFormatter;
 import br.com.fzdevx.interfaces.rest.util.PayloadTruncationMapper;
 import br.com.fzdevx.interfaces.rest.util.UploadFormParser;
 import io.quarkus.logging.Log;
@@ -31,7 +33,10 @@ import org.jboss.resteasy.plugins.providers.multipart.MultipartFormDataInput;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.io.BufferedWriter;
+import java.io.IOException;
 import java.io.OutputStreamWriter;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
@@ -473,18 +478,15 @@ public class LogAnalyzerController {
     @Path("/{id}/lines")
     @Produces(MediaType.APPLICATION_JSON)
     public Response getLines(@PathParam("id") String id,
-                             @QueryParam("thread") String thread,
-                             @QueryParam("level") String level,
-                             @QueryParam("search") String search,
-                             @QueryParam("exclude") String exclude,
+                             @BeanParam LogLineFilterParams filter,
                              @QueryParam("page") @DefaultValue("0") int page,
                              @QueryParam("size") @DefaultValue("100") int size) {
         if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
         LogAnalysis analysis = analyzeLogFileUseCase.get(id);
         if (analysis == null) return analysisNotFound();
 
-        var result = queryLogLinesUseCase.queryLines(analysis.getAllLines(), thread, level, search, exclude, page, size);
-        var truncated = result.map(l -> PayloadTruncationMapper.toResponse(l, payloadTruncateThreshold));
+        var result = queryLogLinesUseCase.queryLines(analysis.getAllLines(), filter.toQuery(), page, size);
+        var truncated = result.map(h -> PayloadTruncationMapper.toResponse(h.line(), payloadTruncateThreshold, h.context(), h.position()));
         return Response.ok(truncated.toMap()).build();
     }
 
@@ -493,24 +495,147 @@ public class LogAnalyzerController {
     @Produces(MediaType.APPLICATION_JSON)
     public Response resolvePageForLine(@PathParam("id") String id,
                                        @QueryParam("line") int line,
-                                       @QueryParam("thread") String thread,
-                                       @QueryParam("level") String level,
-                                       @QueryParam("search") String search,
-                                       @QueryParam("exclude") String exclude,
+                                       @QueryParam("lineFile") String lineFile,
+                                       @QueryParam("position") @DefaultValue("-1") int position,
+                                       @BeanParam LogLineFilterParams filter,
                                        @QueryParam("size") @DefaultValue("1000") int size) {
         if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
         LogAnalysis analysis = analyzeLogFileUseCase.get(id);
         if (analysis == null) return analysisNotFound();
 
-        if (line <= 0) {
+        if (line <= 0 && position < 0) {
             return Response.status(Response.Status.BAD_REQUEST)
                     .entity(Map.of("error", "Parameter 'line' must be positive."))
                     .build();
         }
+        if (position >= analysis.getAllLines().size()) {
+            return Response.ok(Map.of("page", -1, "found", false)).build();
+        }
 
-        int page = queryLogLinesUseCase.resolvePageForLine(
-                analysis.getAllLines(), thread, level, search, exclude, line, size);
-        return Response.ok(Map.of("page", page, "found", page >= 0)).build();
+        var location = queryLogLinesUseCase.locate(analysis.getAllLines(), filter.toQuery(), line,
+                lineFile == null || lineFile.isBlank() ? null : lineFile, position, size);
+        if (location == null) return Response.ok(Map.of("page", -1, "found", false)).build();
+        return Response.ok(Map.of("page", location.page(), "found", true,
+                "position", location.position(), "line", location.lineNumber())).build();
+    }
+
+    /** Occurrences of {@code find} among the filtered lines, for next/previous navigation. */
+    @GET
+    @Path("/{id}/lines/matches")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response findLineMatches(@PathParam("id") String id,
+                                    @QueryParam("find") String find,
+                                    @BeanParam LogLineFilterParams filter) {
+        if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
+        LogAnalysis analysis = analyzeLogFileUseCase.get(id);
+        if (analysis == null) return analysisNotFound();
+
+        var matches = queryLogLinesUseCase.findMatches(analysis.getAllLines(), filter.toQuery(), find);
+        return Response.ok(Map.of(
+                "total", matches.total(),
+                "truncated", matches.truncated(),
+                "lines", matches.lines(),
+                "indexes", matches.indexes(),
+                "positions", matches.positions())).build();
+    }
+
+    /** First filtered line logged at or after {@code time}. */
+    @GET
+    @Path("/{id}/lines/at-time")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response resolveLineAtTime(@PathParam("id") String id,
+                                      @QueryParam("time") String time,
+                                      @BeanParam LogLineFilterParams filter) {
+        if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
+        LogAnalysis analysis = analyzeLogFileUseCase.get(id);
+        if (analysis == null) return analysisNotFound();
+
+        LocalDateTime parsed = LogLineFilterParams.parseDateTime(time);
+        if (parsed == null) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity(Map.of("error", "Parameter 'time' must be an ISO date-time."))
+                    .build();
+        }
+        int position = queryLogLinesUseCase.positionAtTime(analysis.getAllLines(), filter.toQuery(), parsed);
+        if (position < 0) return Response.ok(Map.of("line", -1, "found", false)).build();
+        return Response.ok(Map.of("line", analysis.getAllLines().get(position).lineNumber(),
+                "position", position, "found", true)).build();
+    }
+
+    /** The API call a line belongs to, so the raw log can show that request alone. */
+    @GET
+    @Path("/{id}/lines/request")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response findLineRequest(@PathParam("id") String id, @QueryParam("line") int line,
+                                    @QueryParam("sourceFile") String sourceFile) {
+        if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
+        LogAnalysis analysis = analyzeLogFileUseCase.get(id);
+        if (analysis == null) return analysisNotFound();
+
+        var span = queryLogLinesUseCase.findRequestSpan(analysis.getAllLines(), analysis.getApiCalls(), line,
+                sourceFile == null || sourceFile.isBlank() ? null : sourceFile);
+        if (span == null) return Response.ok(Map.of("found", false)).build();
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("found", true);
+        body.put("endpoint", span.endpoint());
+        body.put("thread", span.thread());
+        body.put("correlationId", span.correlationId());
+        body.put("sourceFile", span.sourceFile());
+        body.put("fromLine", span.fromLine());
+        body.put("toLine", span.toLine());
+        body.put("durationMs", span.durationMs());
+        return Response.ok(body).build();
+    }
+
+    /** The filtered lines as a text file, written as they are read so a large log is never held twice. */
+    @GET
+    @Path("/{id}/lines/export")
+    @Produces(MediaType.TEXT_PLAIN)
+    public Response exportLines(@PathParam("id") String id, @BeanParam LogLineFilterParams filter) {
+        if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
+        LogAnalysis analysis = analyzeLogFileUseCase.get(id);
+        if (analysis == null) return analysisNotFound();
+
+        var query = filter.toQuery();
+        // resolved before streaming starts, so an invalid regex is still answered with a 400
+        queryLogLinesUseCase.queryLines(analysis.getAllLines(), query, 0, 1);
+        StreamingOutput stream = out -> {
+            try (var writer = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8))) {
+                queryLogLinesUseCase.forEachLine(analysis.getAllLines(), query, l -> {
+                    try {
+                        writer.write(LogLineTextFormatter.format(l));
+                        writer.write('\n');
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                });
+            } catch (UncheckedIOException e) {
+                throw e.getCause();
+            }
+        };
+        return Response.ok(stream, MediaType.TEXT_PLAIN + ";charset=UTF-8")
+                .header("Content-Disposition", "attachment; filename=\"log-lines.txt\"")
+                .build();
+    }
+
+    /** Errors and warnings along the filtered lines, for the strip beside the raw log. */
+    @GET
+    @Path("/{id}/lines/density")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response getLineDensity(@PathParam("id") String id,
+                                   @BeanParam LogLineFilterParams filter,
+                                   @QueryParam("slices") @DefaultValue("200") int slices) {
+        if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
+        LogAnalysis analysis = analyzeLogFileUseCase.get(id);
+        if (analysis == null) return analysisNotFound();
+
+        var density = queryLogLinesUseCase.density(analysis.getAllLines(), filter.toQuery(), slices);
+        return Response.ok(Map.of(
+                "total", density.total(),
+                "errors", density.errors(),
+                "warns", density.warns(),
+                "firstLines", density.firstLines(),
+                "firstPositions", density.firstPositions())).build();
     }
 
     @GET
@@ -540,14 +665,17 @@ public class LogAnalyzerController {
     @Path("/{id}/lines/content")
     @Produces(MediaType.TEXT_PLAIN)
     public Response downloadLineContent(@PathParam("id") String id,
-                                         @QueryParam("line") int line) {
+                                         @QueryParam("line") int line,
+                                         @QueryParam("position") @DefaultValue("-1") int position) {
         if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
         LogAnalysis analysis = analyzeLogFileUseCase.get(id);
         if (analysis == null) return analysisNotFound();
 
-        var match = analysis.getAllLines().stream()
-                .filter(l -> l.lineNumber() == line)
-                .findFirst();
+        // the position names one line; a line number alone is ambiguous when several files were analyzed
+        var allLines = analysis.getAllLines();
+        var match = position >= 0
+                ? (position < allLines.size() ? java.util.Optional.of(allLines.get(position)) : java.util.Optional.<LogLine>empty())
+                : allLines.stream().filter(l -> l.lineNumber() == line).findFirst();
         if (match.isEmpty()) return Response.status(Response.Status.NOT_FOUND).build();
 
         String message = match.get().message();
@@ -560,7 +688,7 @@ public class LogAnalyzerController {
             }
         };
         return Response.ok(stream, MediaType.TEXT_PLAIN)
-                .header("Content-Disposition", "attachment; filename=\"log-line-" + line + ".txt\"")
+                .header("Content-Disposition", "attachment; filename=\"log-line-" + match.get().lineNumber() + ".txt\"")
                 .build();
     }
 
