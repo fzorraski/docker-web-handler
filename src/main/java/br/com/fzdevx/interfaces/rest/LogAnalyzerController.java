@@ -94,6 +94,9 @@ public class LogAnalyzerController {
     GetJobHealthUseCase getJobHealthUseCase;
 
     @Inject
+    GetEndpointFailuresUseCase getEndpointFailuresUseCase;
+
+    @Inject
     QueryHttpErrorsUseCase queryHttpErrorsUseCase;
 
     @Inject
@@ -380,6 +383,16 @@ public class LogAnalyzerController {
         LogAnalysis analysis = analyzeLogFileUseCase.get(id);
         if (analysis == null) return analysisNotFound();
         return Response.ok(analysis.getEndpointStats()).build();
+    }
+
+    @GET
+    @Path("/{id}/api-stats/failures")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response getApiStatsFailures(@PathParam("id") String id) {
+        if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
+        LogAnalysis analysis = analyzeLogFileUseCase.get(id);
+        if (analysis == null) return analysisNotFound();
+        return Response.ok(getEndpointFailuresUseCase.execute(analysis.getOrphanRequests(), analysis.getHttpErrors())).build();
     }
 
     @GET

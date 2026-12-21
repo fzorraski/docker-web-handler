@@ -91,6 +91,7 @@ class LogAnalyzerControllerTest {
     @Spy QueryJobExecutionsUseCase queryJobExecutionsUseCase;
     @Spy QueryOrphanRequestsUseCase queryOrphanRequestsUseCase;
     @Spy GetJobHealthUseCase getJobHealthUseCase;
+    @Spy GetEndpointFailuresUseCase getEndpointFailuresUseCase;
     @Spy QueryHttpErrorsUseCase queryHttpErrorsUseCase;
     @Spy QueryTransactionContentionUseCase queryTransactionContentionUseCase;
     @Spy QueryNpeAnalysisUseCase queryNpeAnalysisUseCase;
@@ -466,6 +467,25 @@ class LogAnalyzerControllerTest {
         Response response = controller.getApiCalls("nonexistent", null, null, null, null, false, false, null, null, null, null, null, null, "time", "asc", 0, 50);
 
         assertEquals(404, response.getStatus());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void getApiStatsFailures_countsOrphansPerEndpoint() {
+        LogAnalysis analysis = buildAnalysisWithOrphans();
+        when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
+
+        Response response = controller.getApiStatsFailures(analysis.getId());
+
+        assertEquals(200, response.getStatus());
+        var failures = (Map<String, GetEndpointFailuresUseCase.EndpointFailures>) response.getEntity();
+        assertEquals(1, failures.get("UserWS/getUser").noResponse());
+        assertEquals(2, failures.size());
+
+        when(analyzeLogFileUseCase.get("nonexistent")).thenReturn(null);
+        assertEquals(404, controller.getApiStatsFailures("nonexistent").getStatus());
+        when(runtimeSettings.isLogAnalyzerEnabled()).thenReturn(false);
+        assertEquals(403, controller.getApiStatsFailures(ANALYSIS_ID).getStatus());
     }
 
     @Test

@@ -60,13 +60,16 @@ Per-endpoint aggregates with sortable columns:
 | Count | Total number of paired calls |
 | Avg | Average response time |
 | Min / Max | Fastest and slowest calls |
+| P50 | Median response time: what a typical call takes, unaffected by a few very slow ones |
 | P95 | 95th percentile response time |
-| Slow | Number of calls exceeding the slow threshold |
+| Slow | Number of calls exceeding the slow threshold, with its rate. Plain text below 1 %, an amber chip up to 10 %, a red chip above |
+| No response | Requests of the endpoint with no response in the log (orphan requests), with the rate over calls plus those requests; the tooltip says how many ended in HTTP 500. Shown only when the log has any |
+| Total time | Count × average: the time spent in the endpoint over the whole log, with its share of the time spent in all endpoints |
 
 Features:
-- **Summary cards** showing total calls, weighted average, and total slow count
+- **Summary cards** showing total calls, weighted average, total time, and total slow count
 - **Health border** — color-coded left border per endpoint (green/yellow/orange/red)
-- **Dual bar chart** — avg and P95 overlay per endpoint
+- **Total time and share** — sorting by it shows where the server's time goes: an endpoint that is fast but called often can cost more than a slow one
 - **Sort indicators** — `TableSortLabel` arrows on all columns
 - **Export Stats** — download endpoint stats as JSON for comparison (icon in table header)
 
@@ -649,6 +652,7 @@ GET /api/logs/analyzer/{id}/lines/range?from=0&to=100
 GET /api/logs/analyzer/{id}/threads
 GET /api/logs/analyzer/{id}/endpoints
 GET /api/logs/analyzer/{id}/jobs?jobName=&page=0&size=50
+GET /api/logs/analyzer/{id}/api-stats/failures
 GET /api/logs/analyzer/{id}/jobs/filters
 GET /api/logs/analyzer/{id}/jobs/health
 GET /api/logs/analyzer/{id}/http-errors?url=&cause=&thread=&page=0&size=50
@@ -721,7 +725,7 @@ DELETE /api/logs/analyzer/{id}          - Remove analysis
 
    **Always visible:**
    - **API Calls** — paired requests/responses with rainbow brackets, expandable JSON payloads, content search, sensitive field masking, sortable column headers, and orphan request count chip
-   - **Endpoint Stats** — sortable table with response time metrics, health border, dual bar chart, summary cards, and JSON export button
+   - **Endpoint Stats** — sortable table with response time metrics, total time and share per endpoint, health border, summary cards, and JSON export button
    - **Performance Insights** — time-bucketed response time analysis with drill-down by endpoint and time window, brush zoom
    - **Anomaly Detection** — statistical anomaly detection with configurable signal types, methods, and correlation analysis (experimental)
    - **System Health** — multi-signal dual-axis timeline showing all detected signals over time (experimental)

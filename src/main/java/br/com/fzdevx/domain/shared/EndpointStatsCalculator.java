@@ -26,6 +26,9 @@ public final class EndpointStatsCalculator {
             long max = durations.length > 0 ? durations[durations.length - 1] : 0;
             int p95Index = (int) Math.ceil(durations.length * 0.95) - 1;
             long p95 = durations.length > 0 ? durations[Math.max(0, p95Index)] : 0;
+            // Same nearest-rank rule as the P95, so the two are comparable.
+            int p50Index = (int) Math.ceil(durations.length * 0.50) - 1;
+            long p50 = durations.length > 0 ? durations[Math.max(0, p50Index)] : 0;
             int slowCount = (int) calls.stream().filter(c -> c.durationMs() >= slowThresholdMs).count();
 
             long[] connDelays = calls.stream()
@@ -40,7 +43,7 @@ public final class EndpointStatsCalculator {
             int slowConnCount = (int) calls.stream().filter(ApiCallPair::slowConnection).count();
 
             return new EndpointStats(endpoint, calls.size(), avg, min, max, p95, slowCount,
-                    avgConnDelay, p95ConnDelay, slowConnCount);
+                    avgConnDelay, p95ConnDelay, slowConnCount, p50);
         })
         .sorted(Comparator.comparingInt(EndpointStats::callCount).reversed())
         .toList();

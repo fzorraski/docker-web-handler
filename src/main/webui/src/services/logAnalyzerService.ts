@@ -130,6 +130,14 @@ export interface EndpointStats {
   avgConnectionDelayMs: number
   p95ConnectionDelayMs: number
   slowConnectionCount: number
+  /** median; -1 or absent when the stats were built without it (older exports) */
+  p50DurationMs?: number
+}
+
+/** Requests of an endpoint that never logged a response, and how many of them ended in HTTP 500. */
+export interface EndpointFailures {
+  noResponse: number
+  http500: number
 }
 
 export interface LogLine {
@@ -683,6 +691,11 @@ export async function getApiCalls(
 
 export async function getApiStats(id: string): Promise<EndpointStats[]> {
   const res = await fetchWithAuth(`${API}/${id}/api-stats`)
+  return handleResponse(res)
+}
+
+export async function getApiStatsFailures(id: string): Promise<Record<string, EndpointFailures>> {
+  const res = await fetchWithAuth(`${API}/${id}/api-stats/failures`)
   return handleResponse(res)
 }
 

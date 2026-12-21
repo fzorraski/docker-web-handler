@@ -40,6 +40,29 @@ class EndpointStatsCalculatorTest {
     }
 
     @Test
+    void compute_median_isNotPulledByAnOutlier() {
+        var calls = List.of(
+                call("/api/a", 100, -1, false),
+                call("/api/a", 120, -1, false),
+                call("/api/a", 140, -1, false),
+                call("/api/a", 160, -1, false),
+                call("/api/a", 20_000, -1, false)
+        );
+        EndpointStats s = EndpointStatsCalculator.compute(calls, 1000).getFirst();
+        assertEquals(140, s.p50DurationMs());
+        assertEquals(4104.0, s.avgDurationMs(), 0.01);
+        // an even count takes the lower middle value, the same nearest-rank rule as the P95
+        assertEquals(120, EndpointStatsCalculator.compute(calls.subList(0, 4), 1000).getFirst().p50DurationMs());
+        assertEquals(100, EndpointStatsCalculator.compute(calls.subList(0, 1), 1000).getFirst().p50DurationMs());
+    }
+
+    @Test
+    void statsBuiltWithoutAMedianSayItIsUnknown() {
+        var stats = new EndpointStats("/api/a", 1, 10, 10, 10, 10, 0, -1, -1, 0);
+        assertEquals(EndpointStats.UNKNOWN, stats.p50DurationMs());
+    }
+
+    @Test
     void compute_multipleEndpoints_sortedByCallCountDesc() {
         var calls = List.of(
                 call("/api/a", 100, -1, false),

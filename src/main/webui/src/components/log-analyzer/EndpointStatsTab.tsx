@@ -4,13 +4,12 @@ import {
   Table, TableHead, TableRow, TableCell, TableBody, TableContainer, TableSortLabel,
   Menu, MenuItem, ListItemIcon, ListItemText,
   Paper, IconButton, Tooltip,
-  useTheme,
 } from '@mui/material'
 import { QueryStats, InfoOutlined, Download } from '@mui/icons-material'
 import { useTranslation } from 'react-i18next'
 import { useTableHeaderTheme } from '../../hooks/useTableHeaderTheme'
 import { formatDuration } from '../../utils/formatDuration'
-import type { EndpointStats } from '../../services/logAnalyzerService'
+import type { EndpointFailures, EndpointStats } from '../../services/logAnalyzerService'
 import * as logService from '../../services/logAnalyzerService'
 
 function durationColor(ms: number): string {
@@ -18,6 +17,51 @@ function durationColor(ms: number): string {
   if (ms < 2000) return 'warning.main'
   if (ms < 5000) return '#ed6c02'
   return 'error.main'
+}
+
+/** Time spent in an endpoint over the whole log: seconds, minutes or hours, never thousands of minutes. */
+export function formatTotalTime(ms: number): string {
+  if (ms < 60_000) return formatDuration(Math.round(ms))
+  if (ms < 3_600_000) return `${(ms / 60_000).toFixed(1)}m`
+  return `${(ms / 3_600_000).toFixed(1)}h`
+}
+
+/** Calls x average: what the endpoint cost in total, which neither column shows on its own. */
+export function totalTimeMs(s: Pick<EndpointStats, 'callCount' | 'avgDurationMs'>): number {
+  return s.callCount * s.avgDurationMs
+}
+
+export function formatShare(share: number): string {
+  const pct = share * 100
+  if (pct > 0 && pct < 0.1) return '<0.1%'
+  return `${pct >= 10 ? Math.round(pct) : pct.toFixed(1)}%`
+}
+
+/** "3 of 4574" is not 0%: below one percent the figure says so instead of rounding to nothing. */
+export function formatRate(part: number, total: number): string {
+  if (total <= 0 || part <= 0) return '0%'
+  const pct = (part / total) * 100
+  return pct < 1 ? '<1%' : `${Math.round(pct)}%`
+}
+
+/** How loud a count should be: nothing below 1%, a warning up to 10%, an error above. */
+export function rateSeverity(part: number, total: number): 'none' | 'low' | 'warning' | 'error' {
+  if (total <= 0 || part <= 0) return 'none'
+  const pct = (part / total) * 100
+  if (pct < 1) return 'low'
+  return pct <= 10 ? 'warning' : 'error'
+}
+
+type SortField = keyof EndpointStats | 'totalTime' | 'failures'
+
+function RateCell({ part, total, tooltip }: { part: number; total: number; tooltip?: string }) {
+  const severity = rateSeverity(part, total)
+  if (severity === 'none') return <Typography variant="body2" color="text.secondary">0</Typography>
+  const label = `${part.toLocaleString()} (${formatRate(part, total)})`
+  const content = severity === 'low'
+    ? <Typography variant="body2" component="span">{label}</Typography>
+    : <Chip size="small" label={label} color={severity} variant={severity === 'warning' ? 'outlined' : 'filled'} />
+  return tooltip ? <Tooltip title={tooltip} arrow><span>{content}</span></Tooltip> : content
 }
 
 function healthBorderColor(s: EndpointStats): string {
@@ -30,21 +74,31 @@ function healthBorderColor(s: EndpointStats): string {
 
 export function EndpointStatsTab({ analysisId, onViewInsights, hasConnectionDelay = false }: { analysisId: string; onViewInsights?: (endpoint: string) => void; hasConnectionDelay?: boolean }) {
   const { t } = useTranslation()
-  const theme = useTheme()
-  const isDark = theme.palette.mode === 'dark'
   const headerTheme = useTableHeaderTheme()
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; endpoint: string } | null>(null)
 
   const [stats, setStats] = useState<EndpointStats[]>([])
-  const [sortField, setSortField] = useState<keyof EndpointStats>('callCount')
+  const [sortField, setSortField] = useState<SortField>('callCount')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
   const [filterEndpoint, setFilterEndpoint] = useState('')
   const [loading, setLoading] = useState(false)
+  const [failures, setFailures] = useState<Record<string, EndpointFailures>>({})
 
   useEffect(() => {
+    // an answer that arrives after another analysis was chosen must not be shown under it
+    let current = true
     setLoading(true)
-    logService.getApiStats(analysisId).then(setStats).catch(() => {}).finally(() => setLoading(false))
+    logService.getApiStats(analysisId).then(s => { if (current) setStats(s) }).catch(() => {})
+      .finally(() => { if (current) setLoading(false) })
+    // Optional: the table is complete without it, the column just stays hidden.
+    setFailures({})
+    setSortField(field => field === 'failures' ? 'callCount' : field)
+    logService.getApiStatsFailures(analysisId).then(f => { if (current) setFailures(f) }).catch(() => {})
+    return () => { current = false }
   }, [analysisId])
+
+  const hasFailures = useMemo(() => stats.some(s => failures[s.endpoint]), [stats, failures])
+  const hasMedian = useMemo(() => stats.some(s => (s.p50DurationMs ?? -1) >= 0), [stats])
 
   const endpointOptions = useMemo(() => stats.map(s => s.endpoint), [stats])
 
@@ -58,14 +112,17 @@ export function EndpointStatsTab({ analysisId, onViewInsights, hasConnectionDela
       if (sortField === 'endpoint') {
         return sortDir === 'desc' ? b.endpoint.localeCompare(a.endpoint) : a.endpoint.localeCompare(b.endpoint)
       }
-      const av = a[sortField] as number, bv = b[sortField] as number
+      const value = (s: EndpointStats) =>
+        sortField === 'totalTime' ? totalTimeMs(s)
+          : sortField === 'failures' ? failures[s.endpoint]?.noResponse ?? 0
+            : (s[sortField] ?? -1) as number
+      const av = value(a), bv = value(b)
       return sortDir === 'desc' ? bv - av : av - bv
     })
-  }, [filtered, sortField, sortDir])
+  }, [filtered, sortField, sortDir, failures])
 
-  const maxAvg = useMemo(() => filtered.reduce((m, s) => Math.max(m, s.avgDurationMs), 1), [filtered])
-  const maxP95 = useMemo(() => filtered.reduce((m, s) => Math.max(m, s.p95DurationMs), 1), [filtered])
-  const barMax = useMemo(() => Math.max(maxAvg, maxP95), [maxAvg, maxP95])
+  // The share is of every endpoint, filtered or not, so filtering does not change what a row says.
+  const grandTotalMs = useMemo(() => stats.reduce((sum, s) => sum + totalTimeMs(s), 0), [stats])
 
   const summary = useMemo(() => {
     const totalCalls = stats.reduce((sum, s) => sum + s.callCount, 0)
@@ -77,7 +134,7 @@ export function EndpointStatsTab({ analysisId, onViewInsights, hasConnectionDela
     return { totalCalls, totalSlow, totalSlowConnections, weightedAvg }
   }, [stats])
 
-  const handleSort = (field: keyof EndpointStats) => {
+  const handleSort = (field: SortField) => {
     if (sortField === field) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
     else { setSortField(field); setSortDir('desc') }
   }
@@ -97,6 +154,10 @@ export function EndpointStatsTab({ analysisId, onViewInsights, hasConnectionDela
           <Typography variant="h6" fontWeight={700} color={durationColor(summary.weightedAvg)}>
             {formatDuration(Math.round(summary.weightedAvg))}
           </Typography>
+        </Paper>
+        <Paper elevation={0} sx={{ px: 2, py: 1, border: '1px solid', borderColor: 'divider' }}>
+          <Typography variant="caption" color="text.secondary">{t('logAnalyzer.stats.totalTime')}</Typography>
+          <Typography variant="h6" fontWeight={700}>{formatTotalTime(grandTotalMs)}</Typography>
         </Paper>
         <Paper elevation={0} sx={{ px: 2, py: 1, border: '1px solid', borderColor: 'divider' }}>
           <Typography variant="caption" color="text.secondary">{t('logAnalyzer.stats.totalSlow')}</Typography>
@@ -137,53 +198,75 @@ export function EndpointStatsTab({ analysisId, onViewInsights, hasConnectionDela
                   {t('logAnalyzer.stats.endpoint')}
                 </TableSortLabel>
               </TableCell>
-              <TableCell>
+              <TableCell align="right">
                 <TableSortLabel active={sortField === 'callCount'} direction={sortField === 'callCount' ? sortDir : 'asc'} onClick={() => handleSort('callCount')} sx={headerTheme.theadSortSx}>
                   {t('logAnalyzer.stats.count')}
                 </TableSortLabel>
               </TableCell>
-              <TableCell>
+              <TableCell align="right">
                 <TableSortLabel active={sortField === 'avgDurationMs'} direction={sortField === 'avgDurationMs' ? sortDir : 'asc'} onClick={() => handleSort('avgDurationMs')} sx={headerTheme.theadSortSx}>
                   {t('logAnalyzer.stats.avg')}
                 </TableSortLabel>
               </TableCell>
-              <TableCell>
+              <TableCell align="right">
                 <TableSortLabel active={sortField === 'minDurationMs'} direction={sortField === 'minDurationMs' ? sortDir : 'asc'} onClick={() => handleSort('minDurationMs')} sx={headerTheme.theadSortSx}>
                   {t('logAnalyzer.stats.min')}
                 </TableSortLabel>
               </TableCell>
-              <TableCell>
+              {hasMedian && (
+                <TableCell align="right">
+                  <Tooltip title={t('logAnalyzer.stats.p50Help')} arrow>
+                    <TableSortLabel active={sortField === 'p50DurationMs'} direction={sortField === 'p50DurationMs' ? sortDir : 'asc'} onClick={() => handleSort('p50DurationMs')} sx={headerTheme.theadSortSx}>
+                      P50
+                    </TableSortLabel>
+                  </Tooltip>
+                </TableCell>
+              )}
+              <TableCell align="right">
                 <TableSortLabel active={sortField === 'maxDurationMs'} direction={sortField === 'maxDurationMs' ? sortDir : 'asc'} onClick={() => handleSort('maxDurationMs')} sx={headerTheme.theadSortSx}>
                   {t('logAnalyzer.stats.max')}
                 </TableSortLabel>
               </TableCell>
-              <TableCell>
+              <TableCell align="right">
                 <TableSortLabel active={sortField === 'p95DurationMs'} direction={sortField === 'p95DurationMs' ? sortDir : 'asc'} onClick={() => handleSort('p95DurationMs')} sx={headerTheme.theadSortSx}>
                   P95
                 </TableSortLabel>
               </TableCell>
-              <TableCell>
+              <TableCell align="right">
                 <TableSortLabel active={sortField === 'slowCount'} direction={sortField === 'slowCount' ? sortDir : 'asc'} onClick={() => handleSort('slowCount')} sx={headerTheme.theadSortSx}>
                   {t('logAnalyzer.stats.slow')}
                 </TableSortLabel>
               </TableCell>
+              {hasFailures && (
+                <TableCell align="right">
+                  <Tooltip title={t('logAnalyzer.stats.noResponseHelp')} arrow>
+                    <TableSortLabel active={sortField === 'failures'} direction={sortField === 'failures' ? sortDir : 'desc'} onClick={() => handleSort('failures')} sx={headerTheme.theadSortSx}>
+                      {t('logAnalyzer.stats.noResponse')}
+                    </TableSortLabel>
+                  </Tooltip>
+                </TableCell>
+              )}
               {hasConnectionDelay && (
-                <TableCell>
+                <TableCell align="right">
                   <TableSortLabel active={sortField === 'avgConnectionDelayMs'} direction={sortField === 'avgConnectionDelayMs' ? sortDir : 'asc'} onClick={() => handleSort('avgConnectionDelayMs')} sx={headerTheme.theadSortSx}>
                     {t('logAnalyzer.stats.avgDelay')}
                   </TableSortLabel>
                 </TableCell>
               )}
               {hasConnectionDelay && (
-                <TableCell>
+                <TableCell align="right">
                   <TableSortLabel active={sortField === 'slowConnectionCount'} direction={sortField === 'slowConnectionCount' ? sortDir : 'asc'} onClick={() => handleSort('slowConnectionCount')} sx={headerTheme.theadSortSx}>
                     {t('logAnalyzer.stats.slowConn')}
                   </TableSortLabel>
                 </TableCell>
               )}
-              <TableCell width="18%">
-                <Stack direction="row" spacing={0.5} alignItems="center" justifyContent="flex-end">
-                  <Tooltip title={t('logAnalyzer.stats.barHelp')} arrow placement="left">
+              <TableCell width="14%">
+                <Stack direction="row" spacing={0.5} alignItems="center">
+                  <TableSortLabel active={sortField === 'totalTime'} direction={sortField === 'totalTime' ? sortDir : 'desc'} onClick={() => handleSort('totalTime')} sx={headerTheme.theadSortSx}>
+                    {t('logAnalyzer.stats.totalTime')}
+                  </TableSortLabel>
+                  <Box sx={{ flex: 1 }} />
+                  <Tooltip title={t('logAnalyzer.stats.totalTimeHelp')} arrow placement="left">
                     <InfoOutlined sx={{ fontSize: 15, color: 'text.secondary', cursor: 'help' }} />
                   </Tooltip>
                   <Tooltip title={t('logAnalyzer.compare.export')} arrow>
@@ -206,50 +289,54 @@ export function EndpointStatsTab({ analysisId, onViewInsights, hasConnectionDela
                 onContextMenu={onViewInsights ? (e) => { e.preventDefault(); setContextMenu({ x: e.clientX, y: e.clientY, endpoint: s.endpoint }) } : undefined}
               >
                 <TableCell><Typography variant="body2" fontFamily="'JetBrains Mono', monospace" fontSize="0.8rem">{s.endpoint}</Typography></TableCell>
-                <TableCell>{s.callCount}</TableCell>
-                <TableCell>
+                <TableCell align="right">{s.callCount.toLocaleString()}</TableCell>
+                <TableCell align="right">
                   <Typography variant="body2" color={durationColor(s.avgDurationMs)} fontWeight={500}>
                     {formatDuration(Math.round(s.avgDurationMs))}
                   </Typography>
                 </TableCell>
-                <TableCell>{formatDuration(s.minDurationMs)}</TableCell>
-                <TableCell>{formatDuration(s.maxDurationMs)}</TableCell>
-                <TableCell>
+                <TableCell align="right">{formatDuration(s.minDurationMs)}</TableCell>
+                {hasMedian && (
+                  <TableCell align="right">
+                    {(s.p50DurationMs ?? -1) >= 0 ? formatDuration(s.p50DurationMs!) : '—'}
+                  </TableCell>
+                )}
+                <TableCell align="right">{formatDuration(s.maxDurationMs)}</TableCell>
+                <TableCell align="right">
                   <Typography variant="body2" color={durationColor(s.p95DurationMs)} fontWeight={500}>
                     {formatDuration(s.p95DurationMs)}
                   </Typography>
                 </TableCell>
-                <TableCell>
-                  {s.slowCount > 0 ? (
-                    <Chip size="small" label={`${s.slowCount} (${Math.round((s.slowCount / s.callCount) * 100)}%)`} color="error" />
-                  ) : (
-                    <Typography variant="body2" color="text.secondary">0</Typography>
-                  )}
-                </TableCell>
+                <TableCell align="right"><RateCell part={s.slowCount} total={s.callCount} /></TableCell>
+                {hasFailures && (
+                  <TableCell align="right">
+                    {/* a request without a response is not among the calls counted, so the base is both */}
+                    <RateCell part={failures[s.endpoint]?.noResponse ?? 0}
+                      total={s.callCount + (failures[s.endpoint]?.noResponse ?? 0)}
+                      tooltip={failures[s.endpoint]?.http500
+                        ? t('logAnalyzer.stats.noResponseHttp500', { count: failures[s.endpoint].http500 })
+                        : undefined} />
+                  </TableCell>
+                )}
                 {hasConnectionDelay && (
-                  <TableCell>
+                  <TableCell align="right">
                     <Typography variant="body2" color={durationColor(s.avgConnectionDelayMs)} fontWeight={500}>
                       {s.avgConnectionDelayMs >= 0 ? formatDuration(Math.round(s.avgConnectionDelayMs)) : '—'}
                     </Typography>
                   </TableCell>
                 )}
                 {hasConnectionDelay && (
-                  <TableCell>
-                    {s.slowConnectionCount > 0 ? (
-                      <Chip size="small" label={`${s.slowConnectionCount} (${Math.round((s.slowConnectionCount / s.callCount) * 100)}%)`} color="error" />
-                    ) : (
-                      <Typography variant="body2" color="text.secondary">0</Typography>
-                    )}
-                  </TableCell>
+                  <TableCell align="right"><RateCell part={s.slowConnectionCount} total={s.callCount} /></TableCell>
                 )}
                 <TableCell>
-                  <Stack direction="row" spacing={0.5} alignItems="center">
-                    <Tooltip title={`${t('logAnalyzer.stats.avg')}: ${formatDuration(Math.round(s.avgDurationMs))} | P95: ${formatDuration(s.p95DurationMs)}`} arrow placement="left">
-                      <Box sx={{ flex: 1, height: 8, borderRadius: 4, bgcolor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)', position: 'relative', overflow: 'hidden' }}>
-                        <Box sx={{ position: 'absolute', top: 0, left: 0, height: '100%', borderRadius: 4, bgcolor: 'error.main', opacity: 0.25, width: `${(s.p95DurationMs / barMax) * 100}%`, transition: 'width 0.3s' }} />
-                        <Box sx={{ position: 'absolute', top: 0, left: 0, height: '100%', borderRadius: 4, bgcolor: 'primary.main', width: `${(s.avgDurationMs / barMax) * 100}%`, transition: 'width 0.3s' }} />
-                      </Box>
-                    </Tooltip>
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <Typography variant="body2" fontWeight={500} noWrap sx={{ minWidth: 52, textAlign: 'right' }}>
+                      {formatTotalTime(totalTimeMs(s))}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" noWrap sx={{ minWidth: 44, textAlign: 'right' }}>
+                      {grandTotalMs > 0 ? formatShare(totalTimeMs(s) / grandTotalMs) : '—'}
+                    </Typography>
+                    <Box sx={{ flex: 1 }} />
                     {onViewInsights && (
                       <IconButton
                         size="small"
