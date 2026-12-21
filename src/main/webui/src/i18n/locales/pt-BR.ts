@@ -1497,6 +1497,7 @@ const ptBR: typeof en = {
       hiddenImages: 'Imagens ocultas: seus containers e imagens ficam invisíveis na interface, e também protegidos (separadas por vírgula; vazio = nenhuma)',
       logAnalyzerEnabled: 'Analisador de logs habilitado',
       logAnalyzerWildflyRequestPerThread: 'Preset WildFly: uma requisição por thread (chamada sem Response vira órfã quando o endpoint começa de novo na thread)',
+      logAnalyzerMaxAnalyses: 'Analisador de logs: análises mantidas em memória ao mesmo tempo, para todos os usuários (uma nova além do limite substitui a mais antiga)',
       logAnalyzerScreenMetricsMaxEvents: 'Analisador de logs: eventos de tela mantidos por análise (0 = sem limite; vale para novas análises)',
       logAnalyzerHttpErrorsMaxEvents: 'Analisador de logs: requisições HTTP 500 mantidas por análise (0 = sem limite; vale para novas análises)',
       logAnalyzerContentionMaxEvents: 'Analisador de logs: incidentes de contenção de transação mantidos por análise (0 = sem limite; vale para novas análises)',

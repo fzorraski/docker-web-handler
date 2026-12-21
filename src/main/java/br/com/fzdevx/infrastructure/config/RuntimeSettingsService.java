@@ -71,6 +71,9 @@ public class RuntimeSettingsService {
     @ConfigProperty(name = "log.analyzer.preset.wildfly.request-per-thread", defaultValue = "true")
     boolean logAnalyzerWildflyRequestPerThreadDefault;
 
+    @ConfigProperty(name = "log.analyzer.max-files", defaultValue = "5")
+    int logAnalyzerMaxAnalysesDefault;
+
     @ConfigProperty(name = "log.analyzer.screen-metrics.max-events", defaultValue = "15000")
     int logAnalyzerScreenMetricsMaxEventsDefault;
 
@@ -199,6 +202,15 @@ public class RuntimeSettingsService {
     public boolean isLogAnalyzerWildflyRequestPerThread() {
         Boolean override = overrides().getLogAnalyzerWildflyRequestPerThread();
         return override != null ? override : logAnalyzerWildflyRequestPerThreadDefault;
+    }
+
+    /**
+     * Analyses kept in memory at once, for all users. A new analysis beyond it evicts the oldest
+     * one; lowering it evicts nothing by itself.
+     */
+    public int getLogAnalyzerMaxAnalyses() {
+        Integer override = overrides().getLogAnalyzerMaxAnalyses();
+        return override != null ? override : logAnalyzerMaxAnalysesDefault;
     }
 
     /**
@@ -333,6 +345,9 @@ public class RuntimeSettingsService {
                 CATEGORY_LOG_ANALYZER, null));
         settings.add(entry("logAnalyzerWildflyRequestPerThread", "boolean", isLogAnalyzerWildflyRequestPerThread(),
                 logAnalyzerWildflyRequestPerThreadDefault, overrides.getLogAnalyzerWildflyRequestPerThread() != null,
+                CATEGORY_LOG_ANALYZER, "logAnalyzerEnabled"));
+        settings.add(entry("logAnalyzerMaxAnalyses", "integer", getLogAnalyzerMaxAnalyses(),
+                logAnalyzerMaxAnalysesDefault, overrides.getLogAnalyzerMaxAnalyses() != null,
                 CATEGORY_LOG_ANALYZER, "logAnalyzerEnabled"));
         settings.add(entry("logAnalyzerScreenMetricsMaxEvents", "integer", getLogAnalyzerScreenMetricsMaxEvents(),
                 logAnalyzerScreenMetricsMaxEventsDefault, overrides.getLogAnalyzerScreenMetricsMaxEvents() != null,

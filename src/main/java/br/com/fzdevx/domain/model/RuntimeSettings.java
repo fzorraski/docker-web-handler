@@ -19,6 +19,7 @@ public class RuntimeSettings {
     private Boolean terminalFileAttachmentEnabled;
     private Boolean logAnalyzerEnabled;
     private Boolean logAnalyzerWildflyRequestPerThread;
+    private Integer logAnalyzerMaxAnalyses;
     private Integer logAnalyzerScreenMetricsMaxEvents;
     private Integer logAnalyzerHttpErrorsMaxEvents;
     private Integer logAnalyzerContentionMaxEvents;
@@ -56,6 +57,9 @@ public class RuntimeSettings {
 
     public Boolean getLogAnalyzerEnabled() { return logAnalyzerEnabled; }
     public void setLogAnalyzerEnabled(Boolean logAnalyzerEnabled) { this.logAnalyzerEnabled = logAnalyzerEnabled; }
+
+    public Integer getLogAnalyzerMaxAnalyses() { return logAnalyzerMaxAnalyses; }
+    public void setLogAnalyzerMaxAnalyses(Integer logAnalyzerMaxAnalyses) { this.logAnalyzerMaxAnalyses = logAnalyzerMaxAnalyses; }
 
     public Integer getLogAnalyzerScreenMetricsMaxEvents() { return logAnalyzerScreenMetricsMaxEvents; }
     public void setLogAnalyzerScreenMetricsMaxEvents(Integer logAnalyzerScreenMetricsMaxEvents) { this.logAnalyzerScreenMetricsMaxEvents = logAnalyzerScreenMetricsMaxEvents; }

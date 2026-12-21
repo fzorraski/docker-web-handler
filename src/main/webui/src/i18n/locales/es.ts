@@ -1497,6 +1497,7 @@ const es: typeof en = {
       hiddenImages: 'Imágenes ocultas: sus contenedores e imágenes son invisibles en la interfaz, y también protegidos (separadas por comas; vacío = ninguna)',
       logAnalyzerEnabled: 'Analizador de logs habilitado',
       logAnalyzerWildflyRequestPerThread: 'Preset WildFly: una solicitud por hilo (una llamada sin Response pasa a huérfana cuando el endpoint empieza de nuevo en el hilo)',
+      logAnalyzerMaxAnalyses: 'Analizador de logs: análisis conservados en memoria a la vez, para todos los usuarios (uno nuevo más allá del límite reemplaza al más antiguo)',
       logAnalyzerScreenMetricsMaxEvents: 'Analizador de logs: eventos de pantalla conservados por análisis (0 = sin límite; se aplica a los análisis nuevos)',
       logAnalyzerHttpErrorsMaxEvents: 'Analizador de logs: solicitudes HTTP 500 conservadas por análisis (0 = sin límite; se aplica a los análisis nuevos)',
       logAnalyzerContentionMaxEvents: 'Analizador de logs: incidentes de contención de transacciones conservados por análisis (0 = sin límite; se aplica a los análisis nuevos)',

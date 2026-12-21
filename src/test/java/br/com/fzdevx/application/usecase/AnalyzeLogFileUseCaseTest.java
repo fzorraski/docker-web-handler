@@ -38,13 +38,14 @@ class AnalyzeLogFileUseCaseTest {
     @Mock NpeAnalyzer npeAnalyzer;
     @Mock ExceptionAnalyzer exceptionAnalyzer;
     @Mock ResourceCounterService resourceCounterService;
+    @Mock br.com.fzdevx.infrastructure.config.RuntimeSettingsService runtimeSettings;
 
     @InjectMocks
     AnalyzeLogFileUseCase useCase;
 
     @BeforeEach
     void setUp() {
-        setField("maxFiles", 5);
+        org.mockito.Mockito.lenient().when(runtimeSettings.getLogAnalyzerMaxAnalyses()).thenReturn(5);
         setField("ttlMinutes", 120);
         setField("analysisExecutor", java.util.concurrent.Executors.newFixedThreadPool(4));
     }
@@ -163,7 +164,7 @@ class AnalyzeLogFileUseCaseTest {
 
     @Test
     void analyze_evictsOldestWhenMaxReached() {
-        setField("maxFiles", 2);
+        org.mockito.Mockito.when(runtimeSettings.getLogAnalyzerMaxAnalyses()).thenReturn(2);
 
         LogAnalysis a1 = makeAnalysis();
         LogAnalysis a2 = makeAnalysis();

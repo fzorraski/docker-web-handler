@@ -45,6 +45,7 @@ class ManageSettingsUseCaseTest {
         setField(service, "terminalImagePathTemplateDefault", java.util.Optional.of("{path}"));
         setField(service, "logAnalyzerEnabledDefault", false);
         setField(service, "logAnalyzerWildflyRequestPerThreadDefault", true);
+        setField(service, "logAnalyzerMaxAnalysesDefault", 5);
         setField(service, "logAnalyzerScreenMetricsMaxEventsDefault", 15_000);
         setField(service, "logAnalyzerHttpErrorsMaxEventsDefault", 50_000);
         setField(service, "logAnalyzerContentionMaxEventsDefault", 50_000);
@@ -200,6 +201,23 @@ class ManageSettingsUseCaseTest {
 
         assertThrows(InvalidInputException.class, () -> useCase.update(Map.of("hiddenImages", "bad image;rm")));
         assertThrows(InvalidInputException.class, () -> useCase.update(Map.of("hiddenImages", true)));
+    }
+
+    @Test
+    void logAnalyzerMaxAnalyses_overrideResetAndRange() {
+        assertEquals(5, service.getLogAnalyzerMaxAnalyses());
+
+        useCase.update(Map.of("logAnalyzerMaxAnalyses", 12));
+        assertEquals(12, service.getLogAnalyzerMaxAnalyses());
+
+        useCase.reset("logAnalyzerMaxAnalyses");
+        assertEquals(5, service.getLogAnalyzerMaxAnalyses());
+
+        // each analysis holds its lines in memory: at least one, and no more than fifty
+        assertThrows(InvalidInputException.class, () -> useCase.update(Map.of("logAnalyzerMaxAnalyses", 0)));
+        assertThrows(InvalidInputException.class, () -> useCase.update(Map.of("logAnalyzerMaxAnalyses", 51)));
+        useCase.update(Map.of("logAnalyzerMaxAnalyses", 50));
+        assertEquals(50, service.getLogAnalyzerMaxAnalyses());
     }
 
     @Test

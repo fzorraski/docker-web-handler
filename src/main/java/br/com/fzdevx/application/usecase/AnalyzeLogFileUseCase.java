@@ -82,9 +82,9 @@ public class AnalyzeLogFileUseCase {
     @jakarta.inject.Named("analysisExecutor")
     ExecutorService analysisExecutor;
 
+    /** Source of the number of analyses kept at once: an admin can change it without a restart. */
     @Inject
-    @ConfigProperty(name = "log.analyzer.max-files", defaultValue = "5")
-    int maxFiles;
+    br.com.fzdevx.infrastructure.config.RuntimeSettingsService runtimeSettings;
 
     @Inject
     @ConfigProperty(name = "log.analyzer.file-ttl-minutes", defaultValue = "120")
@@ -120,7 +120,7 @@ public class AnalyzeLogFileUseCase {
     public AnalysisResult analyze(List<Path> files, List<String> filenames, LogPreset preset, int slowThresholdMs,
                                AnalysisOptions options, Attribution attribution) {
         String evictedId = null;
-        if (analyses.size() >= maxFiles) {
+        if (analyses.size() >= getMaxFiles()) {
             evictedId = evictOldest();
         }
 
@@ -167,7 +167,7 @@ public class AnalyzeLogFileUseCase {
         AtomicBoolean cancelled = new AtomicBoolean(false);
         activeRuns.put(ticket, cancelled);
         try {
-            if (analyses.size() >= maxFiles) {
+            if (analyses.size() >= getMaxFiles()) {
                 String evictedId = evictOldest();
                 if (evictedId != null) onEvicted.accept(evictedId);
             }
@@ -316,7 +316,7 @@ public class AnalyzeLogFileUseCase {
         AtomicBoolean cancelled = new AtomicBoolean(false);
         activeRuns.put(ticket, cancelled);
         try {
-            if (analyses.size() >= maxFiles) {
+            if (analyses.size() >= getMaxFiles()) {
                 String evictedId = evictOldest();
                 if (evictedId != null) onEvicted.accept(evictedId);
             }
@@ -714,7 +714,7 @@ public class AnalyzeLogFileUseCase {
                 }).orElse(null);
     }
 
-    public int getMaxFiles() { return maxFiles; }
+    public int getMaxFiles() { return runtimeSettings.getLogAnalyzerMaxAnalyses(); }
 
     public int getAnalysisCount() { return analyses.size(); }
 

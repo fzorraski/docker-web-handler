@@ -20,6 +20,8 @@ public class ManageSettingsUseCase {
     private static final int MAX_INT_VALUE = 100_000;
     /** Events of one kind kept per log analysis: they stay in memory for as long as the analysis does. */
     private static final int MAX_ANALYSIS_EVENTS = 1_000_000;
+    /** Log analyses kept in memory at once: each one holds its lines and events. */
+    private static final int MAX_LOG_ANALYSES = 50;
 
     @Inject
     SettingsRepository settingsRepository;
@@ -103,6 +105,8 @@ public class ManageSettingsUseCase {
             case "logAnalyzerEnabled" -> settings.setLogAnalyzerEnabled(asBoolean(key, value));
             case "logAnalyzerWildflyRequestPerThread" ->
                     settings.setLogAnalyzerWildflyRequestPerThread(asBoolean(key, value));
+            case "logAnalyzerMaxAnalyses" ->
+                    settings.setLogAnalyzerMaxAnalyses(asInteger(key, value, MIN_INT_VALUE, MAX_LOG_ANALYSES));
             // 0 = no limit, as in application.properties
             case "logAnalyzerScreenMetricsMaxEvents" ->
                     settings.setLogAnalyzerScreenMetricsMaxEvents(asInteger(key, value, 0, MAX_ANALYSIS_EVENTS));

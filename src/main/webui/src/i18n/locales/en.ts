@@ -1495,6 +1495,7 @@ const en = {
       hiddenImages: 'Hidden images: their containers and images are invisible in the UI, and protected too (comma-separated; empty = none)',
       logAnalyzerEnabled: 'Log analyzer enabled',
       logAnalyzerWildflyRequestPerThread: 'WildFly preset: one request per thread (a call left without a Response becomes an orphan when its endpoint starts again on the thread)',
+      logAnalyzerMaxAnalyses: 'Log analyzer: analyses kept in memory at once, for all users (a new one beyond it replaces the oldest)',
       logAnalyzerScreenMetricsMaxEvents: 'Log analyzer: screen events kept per analysis (0 = no limit; applies to new analyses)',
       logAnalyzerHttpErrorsMaxEvents: 'Log analyzer: HTTP 500 requests kept per analysis (0 = no limit; applies to new analyses)',
       logAnalyzerContentionMaxEvents: 'Log analyzer: transaction contention incidents kept per analysis (0 = no limit; applies to new analyses)',

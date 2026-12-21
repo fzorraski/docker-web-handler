@@ -418,6 +418,7 @@ graph TD
   end
   subgraph "Log analyzer"
     L[Log analyzer enabled] --> W[WildFly preset: one request per thread]
+    L --> MA[Analyses kept in memory]
     L --> SE[Screen events kept per analysis]
     L --> HE[HTTP 500 requests kept per analysis]
     L --> TC[Contention incidents kept per analysis]
@@ -516,7 +517,7 @@ Protects authentication endpoints against brute-force attacks. Applied to: login
 |----------|-------------|---------|
 | `log.analyzer.enabled` | Enable the Log Analyzer feature | `false` |
 | `log.analyzer.max-file-size-mb` | Maximum upload size per file (MB) | `500` |
-| `log.analyzer.max-files` | Maximum analyses kept in memory | `5` |
+| `log.analyzer.max-files` | Maximum analyses kept in memory; runtime-editable (1 to 50) | `5` |
 | `log.analyzer.file-ttl-minutes` | Auto-eviction time (minutes) | `120` |
 | `log.analyzer.slow-threshold-ms` | API call slow threshold (ms) | `1000` |
 | `log.analyzer.container-tail` | Lines fetched for container analysis | `10000` |

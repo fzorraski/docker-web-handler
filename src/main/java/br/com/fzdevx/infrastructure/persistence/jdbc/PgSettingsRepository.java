@@ -25,7 +25,7 @@ public class PgSettingsRepository implements SettingsRepository {
                        terminal_upload_enabled, terminal_upload_max_size_mb, terminal_image_upload_enabled,
                        terminal_image_upload_path, terminal_image_path_template,
                        terminal_file_attachment_enabled, log_analyzer_enabled,
-                       log_analyzer_wildfly_request_per_thread,
+                       log_analyzer_wildfly_request_per_thread, log_analyzer_max_analyses,
                        log_analyzer_screen_metrics_max_events, log_analyzer_http_errors_max_events,
                        log_analyzer_contention_max_events, protected_images, hidden_images,
                        session_timeout_minutes, audit_retention_days
@@ -41,12 +41,12 @@ public class PgSettingsRepository implements SettingsRepository {
                     terminal_idle_timeout_minutes, terminal_upload_enabled, terminal_upload_max_size_mb,
                     terminal_image_upload_enabled, terminal_image_upload_path, terminal_image_path_template,
                     terminal_file_attachment_enabled,
-                    log_analyzer_enabled, log_analyzer_wildfly_request_per_thread,
+                    log_analyzer_enabled, log_analyzer_wildfly_request_per_thread, log_analyzer_max_analyses,
                     log_analyzer_screen_metrics_max_events, log_analyzer_http_errors_max_events,
                     log_analyzer_contention_max_events,
                     protected_images, hidden_images,
                     session_timeout_minutes, audit_retention_days, updated_at)
-                VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (id) DO UPDATE SET
                     terminal_enabled = EXCLUDED.terminal_enabled,
                     terminal_max_sessions = EXCLUDED.terminal_max_sessions,
@@ -59,6 +59,7 @@ public class PgSettingsRepository implements SettingsRepository {
                     terminal_file_attachment_enabled = EXCLUDED.terminal_file_attachment_enabled,
                     log_analyzer_enabled = EXCLUDED.log_analyzer_enabled,
                     log_analyzer_wildfly_request_per_thread = EXCLUDED.log_analyzer_wildfly_request_per_thread,
+                    log_analyzer_max_analyses = EXCLUDED.log_analyzer_max_analyses,
                     log_analyzer_screen_metrics_max_events = EXCLUDED.log_analyzer_screen_metrics_max_events,
                     log_analyzer_http_errors_max_events = EXCLUDED.log_analyzer_http_errors_max_events,
                     log_analyzer_contention_max_events = EXCLUDED.log_analyzer_contention_max_events,
@@ -74,6 +75,7 @@ public class PgSettingsRepository implements SettingsRepository {
                 settings.getTerminalImageUploadPath(), settings.getTerminalImagePathTemplate(),
                 settings.getTerminalFileAttachmentEnabled(),
                 settings.getLogAnalyzerEnabled(), settings.getLogAnalyzerWildflyRequestPerThread(),
+                settings.getLogAnalyzerMaxAnalyses(),
                 settings.getLogAnalyzerScreenMetricsMaxEvents(), settings.getLogAnalyzerHttpErrorsMaxEvents(),
                 settings.getLogAnalyzerContentionMaxEvents(),
                 settings.getProtectedImages(), settings.getHiddenImages(),
@@ -95,6 +97,7 @@ public class PgSettingsRepository implements SettingsRepository {
         settings.setLogAnalyzerEnabled(rs.getObject("log_analyzer_enabled", Boolean.class));
         settings.setLogAnalyzerWildflyRequestPerThread(
                 rs.getObject("log_analyzer_wildfly_request_per_thread", Boolean.class));
+        settings.setLogAnalyzerMaxAnalyses(rs.getObject("log_analyzer_max_analyses", Integer.class));
         settings.setLogAnalyzerScreenMetricsMaxEvents(
                 rs.getObject("log_analyzer_screen_metrics_max_events", Integer.class));
         settings.setLogAnalyzerHttpErrorsMaxEvents(
