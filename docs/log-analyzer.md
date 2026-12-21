@@ -79,6 +79,16 @@ Detects job lifecycle events (start/end) using configurable regex patterns. The 
 
 Computes job duration and displays trigger name and result.
 
+**Job health.** Above the execution list, the Jobs tab shows one row per job (`GET /{id}/jobs/health`), ordered by total time spent:
+
+- **Executions / Failures:** how many runs ended, and how many of them failed (count and rate). A job whose every execution failed (two or more) is flagged **always fails**.
+- **Average / Max / Total time:** duration of the finished runs.
+- **Interval:** median time between two consecutive starts, so one late or skipped run does not distort it. Starts less than a second apart (several triggers firing the same job together) count as one.
+- **Occupancy:** average duration as a share of that interval, i.e. how much of its own schedule the job spends running. A job that runs every 10 minutes and takes 2.5 minutes has 25 % occupancy; it is highlighted from 25 % and shown in red from 75 %.
+- **Unfinished:** starts with no end in the log (see Orphan Jobs). A job that never finished a run still gets a row, with zero executions.
+
+Click a row to filter the executions below by that job.
+
 ### Screen Metrics (Web Client)
 
 Reads the metric lines the web client writes when a screen is opened or a search is run. Unlike an API call there is no request and response to pair: each event is **one line** that already carries its timings, in the form `<marker> {json}`:
@@ -160,6 +170,39 @@ Tracks API requests that were logged but never received a matching response:
 - **Filters:** Filter by endpoint or thread
 - **Expandable rows:** Click to see the full request payload
 - **Cross-tab navigation:** Click the orphan chip on the API Calls tab to jump directly to this tab
+
+### HTTP 500 Requests
+
+Lists the requests the server answered with HTTP 500 because an exception escaped the handler. Undertow (WildFly) logs these as `UT005023: Exception handling request to <url>: <exception>` followed by the stack trace.
+
+- **By URL:** count, first and last occurrence, and the most frequent root causes of each URL. Click a URL to filter the list.
+- **Root cause:** the last `Caused by` of the stack trace (the exception itself when there is none), so `UnhandledException` wrappers do not hide what actually failed.
+- **Request link:** each error is linked to the orphan request (a Request with no Response) the same thread left just before it; the **Request** column jumps to that line in the raw log. No link is made when the thread completed another call between that request and the error, or when an earlier error already took that request, since the orphan then belongs to another failure. Requires API call pairing.
+- **Limit:** `log.analyzer.http-errors.max-events` (default `50000`); a warning is shown when the log has more.
+
+The tab and its dashboard card appear only when the log has such errors.
+
+### Transaction Contention
+
+Finds transactions that failed because of contention and says which EJB component failed with it:
+
+| Type | Detected from |
+|------|---------------|
+| Idle in transaction | PostgreSQL `idle-in-transaction timeout` (the session was closed while a transaction sat open) |
+| Marked for rollback | `IJ031070`, `STATUS_MARKED_ROLLBACK` (work attempted on a transaction already marked for rollback) |
+| Deadlock | `deadlock detected`, `Deadlock found when trying to get lock` |
+| Lock timeout | `Lock wait timeout exceeded`, `canceling statement due to lock timeout`, `LockTimeoutException`, `PessimisticLockException` |
+| Optimistic lock | `StaleStateException`, `StaleObjectStateException`, `OptimisticLockException`, `Batch update returned unexpected row count` |
+
+One failure is logged several times: by Hibernate, by each EJB up the call chain (`WFLYEJB0034 ... on component X for method ...`) and again in the stack trace. Counting lines would overstate it, so records of the same type written by the same thread within one second of each other (five seconds at most in total) are folded into **one incident**, which carries every `Component.method` that failed in it. A loop that fails on every iteration is counted per iteration: a new incident starts when a component shows up a second time or when a record that names no component repeats a log message the incident already has. When a record matches several types (a `PessimisticLockException` whose `Caused by` says `deadlock detected`), the order of the table above decides, with optimistic lock last.
+
+- **By type:** incident count per type; click a chip to filter.
+- **Timeline:** incidents per window (5, 10, 30 or 60 minutes), stacked by type, with the peak window called out. Click a bar to list the incidents of that window.
+- **By component:** the 50 component/type pairs with most incidents. An incident counts once for each component in its chain; incidents that name no EJB appear as "(no EJB component)".
+- **Incident list:** time, type, components, thread, the first matching message and a link to the line.
+- **Limit:** `log.analyzer.transaction-contention.max-events` (default `50000`); the first incidents of the log are kept.
+
+The same patterns are available to Anomaly Detection and System Health as the signals `OPTIMISTIC_LOCK`, `TX_MARKED_ROLLBACK` and `IDLE_IN_TRANSACTION` (one signal per matching line, not per incident), and to Critical Issues as the category `CONTENTION`.
 
 ### Duplicate Request Detection
 
@@ -375,6 +418,9 @@ Signal types are the categories of events that the Anomaly Detection and System 
 | `THREAD_REJECTION` | Log messages | No | Thread pool task rejection events |
 | `OOM` | Log messages | No | Out-of-memory errors |
 | `DEADLOCK` | Log messages | No | Deadlock detections |
+| `OPTIMISTIC_LOCK` | Log messages | No | `StaleStateException` / `OptimisticLockException` lines |
+| `TX_MARKED_ROLLBACK` | Log messages | No | Work on a transaction marked for rollback (`IJ031070`) |
+| `IDLE_IN_TRANSACTION` | Log messages | No | Sessions closed by the idle-in-transaction timeout |
 | `NPE` | Log messages | No | NullPointerException occurrences |
 | `SQL_EXCEPTION` | Log messages | No | Database exception events |
 | `HTTP_ERROR` | Log messages | No | HTTP error responses |
@@ -532,6 +578,8 @@ Invalid field names or unsafe regex patterns are silently skipped with a server-
 | `log.analyzer.default-preset` | `WILDFLY` | Default parsing preset |
 | `log.analyzer.screen-metrics.marker` | `WMS2_METRIC` | Prefix of the single-line web-client metric events |
 | `log.analyzer.screen-metrics.max-events` | `15000` | Screen metric events kept per analysis (`0` = no limit) |
+| `log.analyzer.http-errors.max-events` | `50000` | HTTP 500 requests kept per analysis (`0` = no limit) |
+| `log.analyzer.transaction-contention.max-events` | `50000` | Transaction contention incidents kept per analysis (`0` = no limit) |
 
 All properties can be overridden via environment variables (dots/hyphens become underscores, all uppercase).
 
@@ -601,6 +649,11 @@ GET /api/logs/analyzer/{id}/threads
 GET /api/logs/analyzer/{id}/endpoints
 GET /api/logs/analyzer/{id}/jobs?jobName=&page=0&size=50
 GET /api/logs/analyzer/{id}/jobs/filters
+GET /api/logs/analyzer/{id}/jobs/health
+GET /api/logs/analyzer/{id}/http-errors?url=&cause=&thread=&page=0&size=50
+GET /api/logs/analyzer/{id}/http-errors/summary
+GET /api/logs/analyzer/{id}/transaction-contention?type=&component=&thread=&timeFrom=&timeTo=&page=0&size=50
+GET /api/logs/analyzer/{id}/transaction-contention/summary?bucketMinutes=10
 GET /api/logs/analyzer/{id}/screen-metrics?action=&screen=&user=&status=ok|error&timeFrom=&timeTo=&sort=time|duration|open|data|screen&sortDir=asc&page=0&size=50
 GET /api/logs/analyzer/{id}/screen-metrics/filters
 GET /api/logs/analyzer/{id}/screen-metrics/stats?action=&user=
@@ -677,7 +730,9 @@ DELETE /api/logs/analyzer/{id}          - Remove analysis
    - **Critical Issues** — grouped critical log patterns with burst detection and text search (if critical issues found)
    - **NPE Analysis** — NullPointerException grouping by origin with stack traces and truncated message tooltips (if NPEs found)
    - **Exception Analysis** — exception grouping by type/origin with stack traces and text search (if exceptions found)
-   - **Jobs** — job executions with duration and trigger/result (if preset has job patterns)
+   - **HTTP 500** — requests that ended in an unhandled exception, grouped by URL with root cause (if any found)
+   - **Contention** — transaction contention incidents by type, time window and EJB component (if any found)
+   - **Jobs** — per-job health (failure rate, interval, occupancy) and job executions with duration and trigger/result (if preset has job patterns)
    - **Failures** — repeated failures grouped by entity with detail expansion (if preset has failure pattern)
    - **Orphan Requests** — API requests without matching responses (if orphans detected)
    - **Duplicate Requests** — repeated identical API requests grouped by endpoint and payload (if duplicates detected)

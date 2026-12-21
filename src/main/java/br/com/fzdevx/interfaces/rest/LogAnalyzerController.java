@@ -91,6 +91,15 @@ public class LogAnalyzerController {
     QueryOrphanJobsUseCase queryOrphanJobsUseCase;
 
     @Inject
+    GetJobHealthUseCase getJobHealthUseCase;
+
+    @Inject
+    QueryHttpErrorsUseCase queryHttpErrorsUseCase;
+
+    @Inject
+    QueryTransactionContentionUseCase queryTransactionContentionUseCase;
+
+    @Inject
     QueryCriticalIssuesUseCase queryCriticalIssuesUseCase;
 
     @Inject
@@ -790,6 +799,86 @@ public class LogAnalyzerController {
         if (analysis == null) return analysisNotFound();
 
         return Response.ok(queryJobExecutionsUseCase.getFilters(analysis.getJobExecutions())).build();
+    }
+
+    @GET
+    @Path("/{id}/jobs/health")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response getJobHealth(@PathParam("id") String id) {
+        if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
+        LogAnalysis analysis = analyzeLogFileUseCase.get(id);
+        if (analysis == null) return analysisNotFound();
+
+        return Response.ok(getJobHealthUseCase.execute(analysis.getJobExecutions(), analysis.getOrphanJobs())).build();
+    }
+
+    @GET
+    @Path("/{id}/http-errors")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response getHttpErrors(@PathParam("id") String id,
+                                  @QueryParam("url") String url,
+                                  @QueryParam("cause") String cause,
+                                  @QueryParam("thread") String thread,
+                                  @QueryParam("page") @DefaultValue("0") int page,
+                                  @QueryParam("size") @DefaultValue("50") int size) {
+        if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
+        LogAnalysis analysis = analyzeLogFileUseCase.get(id);
+        if (analysis == null) return analysisNotFound();
+
+        return Response.ok(queryHttpErrorsUseCase.query(analysis.getHttpErrors(), url, cause, thread, page, size).toMap()).build();
+    }
+
+    @GET
+    @Path("/{id}/http-errors/summary")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response getHttpErrorSummary(@PathParam("id") String id) {
+        if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
+        LogAnalysis analysis = analyzeLogFileUseCase.get(id);
+        if (analysis == null) return analysisNotFound();
+
+        var body = new java.util.LinkedHashMap<String, Object>();
+        body.put("total", analysis.getHttpErrors().size());
+        body.put("truncated", analysis.isHttpErrorsTruncated());
+        body.put("urls", queryHttpErrorsUseCase.summary(analysis.getHttpErrors()));
+        body.put("filters", queryHttpErrorsUseCase.getFilters(analysis.getHttpErrors()));
+        return Response.ok(body).build();
+    }
+
+    @GET
+    @Path("/{id}/transaction-contention")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response getTransactionContention(@PathParam("id") String id,
+                                             @QueryParam("type") String type,
+                                             @QueryParam("component") String component,
+                                             @QueryParam("thread") String thread,
+                                             @QueryParam("timeFrom") String timeFrom,
+                                             @QueryParam("timeTo") String timeTo,
+                                             @QueryParam("page") @DefaultValue("0") int page,
+                                             @QueryParam("size") @DefaultValue("50") int size) {
+        if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
+        LogAnalysis analysis = analyzeLogFileUseCase.get(id);
+        if (analysis == null) return analysisNotFound();
+
+        var result = queryTransactionContentionUseCase.query(analysis.getContentionEvents(),
+                new QueryTransactionContentionUseCase.Query(type, component, thread,
+                        parseDateTime(timeFrom), parseDateTime(timeTo), page, size));
+        return Response.ok(result.toMap()).build();
+    }
+
+    @GET
+    @Path("/{id}/transaction-contention/summary")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response getTransactionContentionSummary(@PathParam("id") String id,
+                                                    @QueryParam("bucketMinutes") @DefaultValue("10") int bucketMinutes) {
+        if (!runtimeSettings.isLogAnalyzerEnabled()) return featureDisabled();
+        LogAnalysis analysis = analyzeLogFileUseCase.get(id);
+        if (analysis == null) return analysisNotFound();
+
+        var body = new java.util.LinkedHashMap<String, Object>();
+        body.put("truncated", analysis.isContentionEventsTruncated());
+        body.put("summary", queryTransactionContentionUseCase.summary(analysis.getContentionEvents(), bucketMinutes));
+        body.put("filters", queryTransactionContentionUseCase.getFilters(analysis.getContentionEvents()));
+        return Response.ok(body).build();
     }
 
     @GET

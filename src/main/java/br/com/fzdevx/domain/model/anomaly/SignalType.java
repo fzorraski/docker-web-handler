@@ -11,6 +11,10 @@ public enum SignalType {
     THREAD_REJECTION,
     OOM,
     DEADLOCK,
+    /** Transaction contention, one signal per log line that reports it. */
+    OPTIMISTIC_LOCK,
+    TX_MARKED_ROLLBACK,
+    IDLE_IN_TRANSACTION,
     ERROR_COUNT,
     API_COUNT,
     API_LATENCY,

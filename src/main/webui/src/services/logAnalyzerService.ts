@@ -81,6 +81,12 @@ export interface AnalysisSummary {
   /** the log had more events than log.analyzer.screen-metrics.max-events */
   screenMetricsTruncated: boolean
   repeatedFailureCount: number
+  /** requests answered with HTTP 500 (UT005023) */
+  httpErrorCount: number
+  httpErrorsTruncated: boolean
+  /** transaction contention incidents (optimistic lock, marked rollback, idle in transaction...) */
+  contentionEventCount: number
+  contentionEventsTruncated: boolean
   criticalIssueCount: number
   criticalIssueSummaries: { category: string; severity: string; count: number }[]
   npeAnalysisCount: number
@@ -176,6 +182,83 @@ export interface JobExecution {
   startLineNumber: number
   endLineNumber: number
   sourceFile: string
+}
+
+export interface JobHealth {
+  jobName: string
+  executions: number
+  failures: number
+  failureRatePct: number
+  avgDurationMs: number
+  maxDurationMs: number
+  totalDurationMs: number
+  /** -1 with fewer than two starts */
+  medianIntervalMs: number
+  /** average duration as a share of the interval; -1 when the interval is unknown */
+  occupancyPct: number
+  alwaysFailing: boolean
+  unfinished: number
+}
+
+export interface HttpRequestError {
+  url: string
+  thread: string
+  timestamp: string | null
+  exceptionType: string | null
+  rootCauseType: string | null
+  rootCause: string | null
+  lineNumber: number
+  sourceFile: string
+  /** line of the orphan request this error ended, when one was found */
+  requestLineNumber: number | null
+  requestEndpoint: string | null
+}
+
+export interface HttpErrorUrlSummary {
+  url: string
+  count: number
+  firstSeen: string | null
+  lastSeen: string | null
+  withRequest: number
+  causes: { type: string; count: number }[]
+}
+
+export interface HttpErrorSummary {
+  total: number
+  truncated: boolean
+  urls: HttpErrorUrlSummary[]
+  filters: { urls: string[]; causes: string[] }
+}
+
+export type ContentionType = 'OPTIMISTIC_LOCK' | 'MARKED_ROLLBACK' | 'IDLE_IN_TRANSACTION' | 'DEADLOCK' | 'LOCK_TIMEOUT'
+
+export interface ContentionEvent {
+  type: ContentionType
+  components: string[]
+  thread: string | null
+  timestamp: string | null
+  lineNumber: number
+  sourceFile: string
+  message: string
+}
+
+export interface ContentionBucket {
+  bucketStart: string
+  total: number
+  counts: Partial<Record<ContentionType, number>>
+}
+
+export interface ContentionSummary {
+  truncated: boolean
+  summary: {
+    total: number
+    bucketMinutes: number
+    byType: { type: ContentionType; count: number; firstSeen: string | null; lastSeen: string | null }[]
+    byComponent: { component: string; type: ContentionType; count: number }[]
+    timeline: ContentionBucket[]
+    peak: ContentionBucket | null
+  }
+  filters: { types: ContentionType[]; components: string[] }
 }
 
 export interface ScreenMetricPage {
@@ -824,6 +907,53 @@ export async function getJobs(
   if (params.page != null) q.set('page', String(params.page))
   if (params.size != null) q.set('size', String(params.size))
   const res = await fetchWithAuth(`${API}/${id}/jobs?${q}`, { signal: params.signal })
+  return handleResponse(res)
+}
+
+export async function getJobHealth(id: string): Promise<JobHealth[]> {
+  const res = await fetchWithAuth(`${API}/${id}/jobs/health`)
+  return handleResponse(res)
+}
+
+export async function getHttpErrorSummary(id: string): Promise<HttpErrorSummary> {
+  const res = await fetchWithAuth(`${API}/${id}/http-errors/summary`)
+  return handleResponse(res)
+}
+
+export async function getHttpErrors(
+  id: string,
+  params: { url?: string; cause?: string; thread?: string; page?: number; size?: number; signal?: AbortSignal } = {},
+): Promise<PaginatedResponse<HttpRequestError>> {
+  const q = new URLSearchParams()
+  if (params.url) q.set('url', params.url)
+  if (params.cause) q.set('cause', params.cause)
+  if (params.thread) q.set('thread', params.thread)
+  if (params.page != null) q.set('page', String(params.page))
+  if (params.size != null) q.set('size', String(params.size))
+  const res = await fetchWithAuth(`${API}/${id}/http-errors?${q}`, { signal: params.signal })
+  return handleResponse(res)
+}
+
+export async function getContentionSummary(id: string, bucketMinutes?: number): Promise<ContentionSummary> {
+  const q = new URLSearchParams()
+  if (bucketMinutes != null) q.set('bucketMinutes', String(bucketMinutes))
+  const res = await fetchWithAuth(`${API}/${id}/transaction-contention/summary?${q}`)
+  return handleResponse(res)
+}
+
+export async function getContentionEvents(
+  id: string,
+  params: { type?: string; component?: string; thread?: string; timeFrom?: string; timeTo?: string; page?: number; size?: number; signal?: AbortSignal } = {},
+): Promise<PaginatedResponse<ContentionEvent>> {
+  const q = new URLSearchParams()
+  if (params.type) q.set('type', params.type)
+  if (params.component) q.set('component', params.component)
+  if (params.thread) q.set('thread', params.thread)
+  if (params.timeFrom) q.set('timeFrom', params.timeFrom)
+  if (params.timeTo) q.set('timeTo', params.timeTo)
+  if (params.page != null) q.set('page', String(params.page))
+  if (params.size != null) q.set('size', String(params.size))
+  const res = await fetchWithAuth(`${API}/${id}/transaction-contention?${q}`, { signal: params.signal })
   return handleResponse(res)
 }
 

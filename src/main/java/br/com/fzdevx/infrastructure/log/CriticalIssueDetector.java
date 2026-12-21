@@ -54,6 +54,16 @@ public class CriticalIssueDetector implements CriticalBurstPort {
             new PatternDef("OOM", "CRITICAL", "GC overhead limit exceeded", "GC overhead limit exceeded", true),
             new PatternDef("OOM", "CRITICAL", "unable to create new native thread", "unable to create new native thread", true),
 
+            // CONTENTION / HIGH — listed before JDBC and TRANSACTION because one match per line wins,
+            // and these lines usually also carry a PSQLException or a rollback message.
+            new PatternDef("CONTENTION", "HIGH", "idle-in-transaction timeout", "idle-in-transaction timeout", true),
+            new PatternDef("CONTENTION", "HIGH", "IJ031070", "IJ031070", true),
+            new PatternDef("CONTENTION", "HIGH", "STATUS_MARKED_ROLLBACK", "STATUS_MARKED_ROLLBACK", true),
+            new PatternDef("CONTENTION", "HIGH", "StaleStateException", "StaleStateException", true),
+            new PatternDef("CONTENTION", "HIGH", "StaleObjectStateException", "StaleObjectStateException", true),
+            new PatternDef("CONTENTION", "HIGH", "OptimisticLockException", "OptimisticLockException", true),
+            new PatternDef("CONTENTION", "HIGH", "deadlock detected", "deadlock detected", true),
+
             // JDBC / CRITICAL
             new PatternDef("JDBC", "CRITICAL", "JDBCConnectionException", "JDBCConnectionException", true),
             new PatternDef("JDBC", "CRITICAL", "This connection has been closed", "This connection has been closed", true),

@@ -65,6 +65,18 @@ public class LogFileParser implements LogAnalysisPort {
 
     private final ScreenMetricExtractor screenMetricExtractor = new ScreenMetricExtractor();
 
+    /** HTTP 500 requests and contention incidents kept per analysis; they stay in the shared cache. */
+    @Inject
+    @ConfigProperty(name = "log.analyzer.http-errors.max-events", defaultValue = "50000")
+    int httpErrorMaxEvents;
+
+    @Inject
+    @ConfigProperty(name = "log.analyzer.transaction-contention.max-events", defaultValue = "50000")
+    int contentionMaxEvents;
+
+    private final HttpErrorExtractor httpErrorExtractor = new HttpErrorExtractor();
+    private final TransactionContentionExtractor contentionExtractor = new TransactionContentionExtractor();
+
     @Inject
     @jakarta.inject.Named("analysisExecutor")
     ExecutorService analysisExecutor;
@@ -209,6 +221,13 @@ public class LogFileParser implements LogAnalysisPort {
         ScreenMetricExtractor.Result screenMetrics =
                 screenMetricExtractor.extract(allLines, screenMetricMarker, screenMetricMaxEvents, cancelled);
 
+        // Same here: one pass of substring tests each, and both need the stack trace lines that the
+        // stored-lines trim may drop.
+        HttpErrorExtractor.Result httpErrors =
+                httpErrorExtractor.extract(allLines, orphanRequests, apiCalls, httpErrorMaxEvents, cancelled);
+        TransactionContentionExtractor.Result contention =
+                contentionExtractor.extract(allLines, contentionMaxEvents, cancelled);
+
         Map<String, Integer> levelCounts = new LinkedHashMap<>();
         Set<String> threadSet = new LinkedHashSet<>();
         Set<String> endpointSet = new LinkedHashSet<>();
@@ -255,6 +274,8 @@ public class LogFileParser implements LogAnalysisPort {
                 jobExecutions, repeatedFailures, allLines, orphanRequests, orphanJobs
         );
         analysis.setScreenMetrics(screenMetrics.metrics(), screenMetrics.truncated());
+        analysis.setHttpErrors(httpErrors.errors(), httpErrors.truncated());
+        analysis.setContentionEvents(contention.events(), contention.truncated());
         return analysis;
     }
 

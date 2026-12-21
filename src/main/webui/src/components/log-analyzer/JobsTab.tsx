@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import {
-  Autocomplete, Box, Typography, Chip, LinearProgress, TextField, Stack,
+  Autocomplete, Box, Typography, Chip, LinearProgress, TextField, Stack, Tooltip,
   Table, TableHead, TableRow, TableCell, TableBody, TableContainer,
   TablePagination, TableSortLabel,
 } from '@mui/material'
@@ -9,7 +9,7 @@ import { useTableHeaderTheme } from '../../hooks/useTableHeaderTheme'
 import { usePaginatedFetch } from '../../hooks/usePaginatedFetch'
 import { formatDuration } from '../../utils/formatDuration'
 import { LineLink } from './LineLink'
-import type { JobExecution } from '../../services/logAnalyzerService'
+import type { JobExecution, JobHealth } from '../../services/logAnalyzerService'
 import * as logService from '../../services/logAnalyzerService'
 
 type SortField = 'time' | 'duration' | 'name'
@@ -28,12 +28,14 @@ export function JobsTab({ analysisId, onJumpToLine }: { analysisId: string; onJu
   const [sortDir, setSortDir] = useState<SortDir>('asc')
   const [jobNames, setJobNames] = useState<string[]>([])
   const [threads, setThreads] = useState<string[]>([])
+  const [health, setHealth] = useState<JobHealth[]>([])
 
   useEffect(() => {
     logService.getJobFilters(analysisId).then(res => {
       setJobNames(res.jobNames)
       setThreads(res.threads)
     }).catch(() => {})
+    logService.getJobHealth(analysisId).then(setHealth).catch(() => {})
   }, [analysisId])
 
   const { data: jobs, total, loading } = usePaginatedFetch<JobExecution>(
@@ -65,6 +67,61 @@ export function JobsTab({ analysisId, onJumpToLine }: { analysisId: string; onJu
   return (
     <Box>
       {loading && <LinearProgress sx={{ mb: 1 }} />}
+      {health.length > 0 && (
+        <>
+          <Typography variant="subtitle2">{t('logAnalyzer.jobs.health.title')}</Typography>
+          <Typography variant="body2" color="text.secondary" mb={1}>{t('logAnalyzer.jobs.health.description')}</Typography>
+          <TableContainer sx={{ mb: 3, maxHeight: 360 }}>
+            <Table size="small" stickyHeader>
+              <TableHead>
+                <TableRow sx={{ bgcolor: headerTheme.theadBg, '& th': { color: headerTheme.theadColor } }}>
+                  <TableCell>{t('logAnalyzer.jobs.name')}</TableCell>
+                  <TableCell align="right">{t('logAnalyzer.jobs.health.executions')}</TableCell>
+                  <TableCell align="right">{t('logAnalyzer.jobs.health.failures')}</TableCell>
+                  <TableCell align="right">{t('logAnalyzer.jobs.health.avg')}</TableCell>
+                  <TableCell align="right">{t('logAnalyzer.jobs.health.max')}</TableCell>
+                  <TableCell align="right">{t('logAnalyzer.jobs.health.total')}</TableCell>
+                  <TableCell align="right">{t('logAnalyzer.jobs.health.interval')}</TableCell>
+                  <TableCell align="right">
+                    <Tooltip title={t('logAnalyzer.jobs.health.occupancyHint')} arrow>
+                      <span>{t('logAnalyzer.jobs.health.occupancy')}</span>
+                    </Tooltip>
+                  </TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {health.map(h => (
+                  <TableRow key={h.jobName} hover selected={filterJob === h.jobName} sx={{ cursor: 'pointer' }}
+                    onClick={() => { setFilterJob(filterJob === h.jobName ? '' : h.jobName); setPage(0) }}>
+                    <TableCell>
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <Typography variant="body2" fontFamily="'JetBrains Mono', monospace" fontSize="0.8rem">{h.jobName}</Typography>
+                        {h.alwaysFailing && <Chip size="small" color="error" label={t('logAnalyzer.jobs.health.alwaysFailing')} />}
+                        {h.unfinished > 0 && <Chip size="small" variant="outlined" color="warning" label={t('logAnalyzer.jobs.health.unfinished', { count: h.unfinished })} />}
+                      </Stack>
+                    </TableCell>
+                    <TableCell align="right">{h.executions.toLocaleString()}</TableCell>
+                    <TableCell align="right">
+                      {h.failures > 0
+                        ? <Chip size="small" color={h.failureRatePct >= 50 ? 'error' : 'warning'} label={`${h.failures.toLocaleString()} (${h.failureRatePct}%)`} />
+                        : '0'}
+                    </TableCell>
+                    <TableCell align="right">{formatDuration(h.avgDurationMs)}</TableCell>
+                    <TableCell align="right">{formatDuration(h.maxDurationMs)}</TableCell>
+                    <TableCell align="right">{formatDuration(h.totalDurationMs)}</TableCell>
+                    <TableCell align="right">{h.medianIntervalMs > 0 ? formatDuration(h.medianIntervalMs) : '-'}</TableCell>
+                    <TableCell align="right">
+                      {h.occupancyPct < 0 ? '-' : h.occupancyPct >= 25
+                        ? <Chip size="small" color={h.occupancyPct >= 75 ? 'error' : 'warning'} label={`${h.occupancyPct}%`} />
+                        : `${h.occupancyPct}%`}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </>
+      )}
       <Stack direction="row" spacing={2} mb={2} flexWrap="wrap" useFlexGap alignItems="center">
         <Autocomplete
           size="small"

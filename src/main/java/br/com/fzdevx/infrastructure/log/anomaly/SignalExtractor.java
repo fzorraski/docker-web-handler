@@ -18,29 +18,36 @@ public class SignalExtractor implements SignalExtractionPort {
 
     private static final int MAX_SIGNALS_PER_TYPE = 50_000;
 
-    private record PatternDef(SignalType type, String preFilter, Pattern pattern, boolean extractNumeric) {}
+    private record PatternDef(SignalType type, List<String> preFilters, Pattern pattern, boolean extractNumeric) {}
 
     private static final List<PatternDef> PATTERNS = List.of(
-            new PatternDef(SignalType.SLOW_QUERY, "Query took",
+            new PatternDef(SignalType.SLOW_QUERY, List.of("Query took"),
                     Pattern.compile("Query took (\\d+)ms"), true),
-            new PatternDef(SignalType.GC_PAUSE, "Pause",
+            new PatternDef(SignalType.GC_PAUSE, List.of("Pause"),
                     Pattern.compile("(?:Pause Full.*?(\\d+)ms|GC\\(\\d+\\) Pause.*?(\\d+)ms)"), true),
-            new PatternDef(SignalType.POOL_EXHAUSTION, "Connection is not available",
+            new PatternDef(SignalType.POOL_EXHAUSTION, List.of("Connection is not available"),
                     Pattern.compile("Connection is not available.*?after (\\d+)ms"), true),
-            new PatternDef(SignalType.POOL_LEAK, "Connection leak detection triggered",
+            new PatternDef(SignalType.POOL_LEAK, List.of("Connection leak detection triggered"),
                     Pattern.compile("Connection leak detection triggered"), false),
-            new PatternDef(SignalType.NPE, "NullPointerException",
+            new PatternDef(SignalType.NPE, List.of("NullPointerException"),
                     Pattern.compile("NullPointerException"), false),
-            new PatternDef(SignalType.SQL_EXCEPTION, "SQLException",
+            new PatternDef(SignalType.SQL_EXCEPTION, List.of("SQLException"),
                     Pattern.compile("SQLException"), false),
-            new PatternDef(SignalType.HTTP_ERROR, "HTTP",
+            new PatternDef(SignalType.HTTP_ERROR, List.of("HTTP"),
                     Pattern.compile("HTTP (\\d{3})"), true),
-            new PatternDef(SignalType.THREAD_REJECTION, "RejectedExecutionException",
+            new PatternDef(SignalType.THREAD_REJECTION, List.of("RejectedExecutionException"),
                     Pattern.compile("RejectedExecutionException"), false),
-            new PatternDef(SignalType.OOM, "OutOfMemoryError",
+            new PatternDef(SignalType.OOM, List.of("OutOfMemoryError"),
                     Pattern.compile("OutOfMemoryError"), false),
-            new PatternDef(SignalType.DEADLOCK, "deadlock",
-                    Pattern.compile("(?i)Deadlock|deadlock found"), false)
+            new PatternDef(SignalType.DEADLOCK, List.of("deadlock"),
+                    Pattern.compile("(?i)Deadlock|deadlock found"), false),
+            new PatternDef(SignalType.OPTIMISTIC_LOCK,
+                    List.of("StaleStateException", "StaleObjectStateException", "OptimisticLockException"),
+                    Pattern.compile("StaleStateException|StaleObjectStateException|OptimisticLockException"), false),
+            new PatternDef(SignalType.TX_MARKED_ROLLBACK, List.of("IJ031070", "STATUS_MARKED_ROLLBACK"),
+                    Pattern.compile("IJ031070|STATUS_MARKED_ROLLBACK"), false),
+            new PatternDef(SignalType.IDLE_IN_TRANSACTION, List.of("idle-in-transaction"),
+                    Pattern.compile("idle-in-transaction"), false)
     );
 
     private static final Set<String> ERROR_LEVELS = Set.of("ERROR", "SEVERE", "FATAL");
@@ -347,10 +354,11 @@ public class SignalExtractor implements SignalExtractionPort {
 
     private boolean containsPreFilter(String msg, PatternDef def) {
         // Case-insensitive for deadlock
-        if (def.type() == SignalType.DEADLOCK) {
-            return msg.toLowerCase().contains(def.preFilter().toLowerCase());
+        String text = def.type() == SignalType.DEADLOCK ? msg.toLowerCase() : msg;
+        for (String preFilter : def.preFilters()) {
+            if (text.contains(preFilter)) return true;
         }
-        return msg.contains(def.preFilter());
+        return false;
     }
 
     private Long extractNumericFromMatcher(Matcher m, SignalType type) {

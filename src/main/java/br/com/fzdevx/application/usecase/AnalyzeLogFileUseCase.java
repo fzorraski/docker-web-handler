@@ -539,6 +539,22 @@ public class AnalyzeLogFileUseCase {
         }
         merged.sort(Comparator.comparing(ScreenMetric::timestamp, Comparator.nullsLast(Comparator.naturalOrder())));
         target.setScreenMetrics(merged, truncated);
+
+        // Extracted per file at parse time, like the screen metrics, so they are carried over too.
+        var httpErrors = new ArrayList<HttpRequestError>();
+        var contention = new ArrayList<ContentionEvent>();
+        boolean httpTruncated = false;
+        boolean contentionTruncated = false;
+        for (LogAnalysis src : sources) {
+            httpErrors.addAll(src.getHttpErrors());
+            httpTruncated |= src.isHttpErrorsTruncated();
+            contention.addAll(src.getContentionEvents());
+            contentionTruncated |= src.isContentionEventsTruncated();
+        }
+        httpErrors.sort(Comparator.comparing(HttpRequestError::timestamp, Comparator.nullsLast(Comparator.naturalOrder())));
+        contention.sort(Comparator.comparing(ContentionEvent::timestamp, Comparator.nullsLast(Comparator.naturalOrder())));
+        target.setHttpErrors(httpErrors, httpTruncated);
+        target.setContentionEvents(contention, contentionTruncated);
     }
 
     private LogAnalysis buildMergedAnalysis(List<LogAnalysis.SourceFile> sourceFiles,

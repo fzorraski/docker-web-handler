@@ -90,6 +90,9 @@ class LogAnalyzerControllerTest {
     @Spy GetThreadSummaryUseCase getThreadSummaryUseCase;
     @Spy QueryJobExecutionsUseCase queryJobExecutionsUseCase;
     @Spy QueryOrphanRequestsUseCase queryOrphanRequestsUseCase;
+    @Spy GetJobHealthUseCase getJobHealthUseCase;
+    @Spy QueryHttpErrorsUseCase queryHttpErrorsUseCase;
+    @Spy QueryTransactionContentionUseCase queryTransactionContentionUseCase;
     @Spy QueryNpeAnalysisUseCase queryNpeAnalysisUseCase;
     @Spy QueryExceptionAnalysisUseCase queryExceptionAnalysisUseCase;
     @Spy QueryCustomFieldsUseCase queryCustomFieldsUseCase;
@@ -886,6 +889,77 @@ class LogAnalyzerControllerTest {
         Response response = controller.getJobFilters("nonexistent");
 
         assertEquals(404, response.getStatus());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void getJobHealth_returnsOneEntryPerJob() {
+        LogAnalysis analysis = buildMultiJobAnalysis();
+        when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
+
+        Response response = controller.getJobHealth(analysis.getId());
+
+        assertEquals(200, response.getStatus());
+        List<JobHealth> health = (List<JobHealth>) response.getEntity();
+        assertEquals(List.of("SyncJob", "CleanupJob", "BackupJob"), health.stream().map(JobHealth::jobName).toList());
+        assertEquals(1, health.getFirst().failures());
+    }
+
+    @Test
+    void newAnalysisEndpoints_disabledOrMissing_areRefused() {
+        when(analyzeLogFileUseCase.get("nonexistent")).thenReturn(null);
+        assertEquals(404, controller.getJobHealth("nonexistent").getStatus());
+        assertEquals(404, controller.getHttpErrors("nonexistent", null, null, null, 0, 50).getStatus());
+        assertEquals(404, controller.getHttpErrorSummary("nonexistent").getStatus());
+        assertEquals(404, controller.getTransactionContention("nonexistent", null, null, null, null, null, 0, 50).getStatus());
+        assertEquals(404, controller.getTransactionContentionSummary("nonexistent", 10).getStatus());
+
+        when(runtimeSettings.isLogAnalyzerEnabled()).thenReturn(false);
+        assertEquals(403, controller.getJobHealth(ANALYSIS_ID).getStatus());
+        assertEquals(403, controller.getHttpErrors(ANALYSIS_ID, null, null, null, 0, 50).getStatus());
+        assertEquals(403, controller.getHttpErrorSummary(ANALYSIS_ID).getStatus());
+        assertEquals(403, controller.getTransactionContention(ANALYSIS_ID, null, null, null, null, null, 0, 50).getStatus());
+        assertEquals(403, controller.getTransactionContentionSummary(ANALYSIS_ID, 10).getStatus());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void httpErrorsAndContention_areListedSummarizedAndCountedInTheSummary() {
+        LocalDateTime now = LocalDateTime.of(2026, 12, 14, 11, 20, 0);
+        LogAnalysis analysis = buildSampleAnalysis();
+        analysis.setHttpErrors(List.of(
+                new HttpRequestError("/ws/order/attQuantColetada/", "task-1", now, "a.UnhandledException",
+                        "org.hibernate.StaleStateException", "org.hibernate.StaleStateException: stale", 10, "server.log", 5, "OrderWS/attQuantColetada"),
+                new HttpRequestError("/ws/app/testConnection/", "task-2", now.plusSeconds(5), "a.UnhandledException",
+                        "org.postgresql.util.PSQLException", "org.postgresql.util.PSQLException: closed", 20, "server.log", null, null)), false);
+        analysis.setContentionEvents(List.of(
+                new ContentionEvent(ContentionType.OPTIMISTIC_LOCK, List.of("StockUnitServiceBean.create"), "task-1", now, 9, "server.log", "stale"),
+                new ContentionEvent(ContentionType.IDLE_IN_TRANSACTION, List.of(), "worker-1", now.plusMinutes(30), 30, "server.log", "idle")), true);
+        when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
+
+        Map<String, Object> errors = (Map<String, Object>) controller
+                .getHttpErrors(analysis.getId(), "/ws/app/testConnection/", null, null, 0, 50).getEntity();
+        assertEquals(1, errors.get("total"));
+
+        Map<String, Object> errorSummary = (Map<String, Object>) controller.getHttpErrorSummary(analysis.getId()).getEntity();
+        assertEquals(2, errorSummary.get("total"));
+        assertEquals(2, ((List<?>) errorSummary.get("urls")).size());
+
+        Map<String, Object> events = (Map<String, Object>) controller.getTransactionContention(
+                analysis.getId(), "OPTIMISTIC_LOCK", null, null, "2026-12-14T11:20:00", "2026-12-14T11:30:00", 0, 50).getEntity();
+        assertEquals(1, events.get("total"));
+
+        Map<String, Object> contention = (Map<String, Object>) controller
+                .getTransactionContentionSummary(analysis.getId(), 10).getEntity();
+        assertEquals(true, contention.get("truncated"));
+        var summary = (QueryTransactionContentionUseCase.Summary) contention.get("summary");
+        assertEquals(2, summary.total());
+        assertEquals(2, summary.timeline().size());
+
+        Map<String, Object> overview = br.com.fzdevx.interfaces.rest.util.AnalysisSummaryMapper.toSummaryMap(analysis);
+        assertEquals(2, overview.get("httpErrorCount"));
+        assertEquals(2, overview.get("contentionEventCount"));
+        assertEquals(true, overview.get("contentionEventsTruncated"));
     }
 
     @Test

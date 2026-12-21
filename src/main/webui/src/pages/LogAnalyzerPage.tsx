@@ -11,6 +11,7 @@ import {
   Description, CalendarToday, PersonOutline,
   Article, SyncAlt, Hub, AccountTree, ErrorOutline, BugReport,
   Work, WarningAmber, HelpOutline, Code, Extension, Monitor,
+  ReportProblem, LockClock,
 } from '@mui/icons-material'
 import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router-dom'
@@ -34,6 +35,8 @@ import { ScreenMetricsTab } from '../components/log-analyzer/ScreenMetricsTab'
 import { FailuresTab } from '../components/log-analyzer/FailuresTab'
 import { OrphanRequestsTab } from '../components/log-analyzer/OrphanRequestsTab'
 import { OrphanJobsTab } from '../components/log-analyzer/OrphanJobsTab'
+import { HttpErrorsTab } from '../components/log-analyzer/HttpErrorsTab'
+import { TransactionContentionTab } from '../components/log-analyzer/TransactionContentionTab'
 import { CriticalIssuesTab } from '../components/log-analyzer/CriticalIssuesTab'
 import { NpeAnalysisTab } from '../components/log-analyzer/NpeAnalysisTab'
 import { ExceptionAnalysisTab } from '../components/log-analyzer/ExceptionAnalysisTab'
@@ -516,9 +519,11 @@ export default function LogAnalyzerPage() {
     if (selected.screenMetricCount > 0) list.splice(1, 0, { key: 'screenMetrics', label: t('logAnalyzer.tabs.screenMetrics'), component: null })
     if (selected.apiCallCount > 0) list.splice(list.length - 1, 0, { key: 'duplicateRequests', label: t('logAnalyzer.tabs.duplicateRequests'), component: <DuplicateRequestsTab analysisId={selected.id} onJumpToLine={handleJumpToLine} /> })
     if (selected.criticalIssueCount > 0) list.push({ key: 'criticalIssues', label: t('logAnalyzer.tabs.criticalIssues'), component: <CriticalIssuesTab analysisId={selected.id} onJumpToLine={handleJumpToLine} /> })
+    if (selected.httpErrorCount > 0) list.push({ key: 'httpErrors', label: t('logAnalyzer.tabs.httpErrors'), component: <HttpErrorsTab analysisId={selected.id} truncated={selected.httpErrorsTruncated} onJumpToLine={handleJumpToLine} /> })
+    if (selected.contentionEventCount > 0) list.push({ key: 'contention', label: t('logAnalyzer.tabs.contention'), component: <TransactionContentionTab analysisId={selected.id} truncated={selected.contentionEventsTruncated} onJumpToLine={handleJumpToLine} /> })
     if (selected.npeAnalysisCount > 0) list.push({ key: 'npeAnalysis', label: t('logAnalyzer.tabs.npeAnalysis'), component: <NpeAnalysisTab analysisId={selected.id} onJumpToLine={handleJumpToLine} /> })
     if (selected.exceptionAnalysisCount > 0) list.push({ key: 'exceptionAnalysis', label: t('logAnalyzer.tabs.exceptionAnalysis'), component: <ExceptionAnalysisTab analysisId={selected.id} onJumpToLine={handleJumpToLine} /> })
-    if (selected.jobExecutionCount > 0) list.push({ key: 'jobs', label: t('logAnalyzer.tabs.jobs'), component: <JobsTab analysisId={selected.id} onJumpToLine={handleJumpToLine} /> })
+    if (selected.jobExecutionCount > 0 || selected.orphanJobCount > 0) list.push({ key: 'jobs', label: t('logAnalyzer.tabs.jobs'), component: <JobsTab analysisId={selected.id} onJumpToLine={handleJumpToLine} /> })
     if (selected.repeatedFailureCount > 0) list.push({ key: 'failures', label: t('logAnalyzer.tabs.failures'), component: <FailuresTab analysisId={selected.id} onJumpToLine={handleJumpToLine} /> })
     if (selected.orphanRequestCount > 0) list.push({ key: 'orphanRequests', label: t('logAnalyzer.tabs.orphanRequests'), component: <OrphanRequestsTab analysisId={selected.id} sensitiveFields={presetObj?.sensitiveFieldNames ?? []} onJumpToLine={handleJumpToLine} /> })
     if (selected.orphanJobCount > 0) list.push({ key: 'orphanJobs', label: t('logAnalyzer.tabs.orphanJobs'), component: <OrphanJobsTab analysisId={selected.id} onJumpToLine={handleJumpToLine} /> })
@@ -928,6 +933,12 @@ export default function LogAnalyzerPage() {
             <SummaryCard icon={<ErrorOutline />} label={t('logAnalyzer.dashboard.errors')} value={selected.errorCount} color="error.main" onClick={() => goToTab('rawLog')} />
             {selected.criticalIssueCount > 0 && (
               <SummaryCard icon={<WarningAmber />} label={t('logAnalyzer.dashboard.criticalIssues')} value={selected.criticalIssueCount} color="warning.main" onClick={() => goToTab('criticalIssues')} />
+            )}
+            {selected.httpErrorCount > 0 && (
+              <SummaryCard icon={<ReportProblem />} label={t('logAnalyzer.dashboard.httpErrors')} value={selected.httpErrorCount.toLocaleString()} color="error.main" onClick={() => goToTab('httpErrors')} />
+            )}
+            {selected.contentionEventCount > 0 && (
+              <SummaryCard icon={<LockClock />} label={t('logAnalyzer.dashboard.contention')} value={selected.contentionEventCount.toLocaleString()} color="warning.main" onClick={() => goToTab('contention')} />
             )}
             {selected.npeAnalysisCount > 0 && (
               <SummaryCard icon={<BugReport />} label={t('logAnalyzer.dashboard.npeAnalysis')} value={`${selected.npeAnalysisCount} (${selected.npeLocationCount})`} color="error.main" onClick={() => goToTab('npeAnalysis')} />

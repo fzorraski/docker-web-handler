@@ -12,6 +12,10 @@ import {
   getAnomalyDetection,
   getAnomalySignalTypes,
   getTimeProfile,
+  getJobHealth,
+  getHttpErrors,
+  getContentionSummary,
+  getContentionEvents,
 } from '../services/logAnalyzerService'
 import {
   prepareLogAnalysis,
@@ -54,6 +58,44 @@ describe('logAnalyzerService', () => {
       mockFetch.mockReturnValue(jsonResponse({ error: 'not found' }, false))
 
       await expect(getJobFilters('bad-id')).rejects.toThrow('not found')
+    })
+  })
+
+  // ---- job health, HTTP 500 and transaction contention ----
+
+  describe('job health, HTTP errors and contention', () => {
+    it('requests the job health of an analysis', async () => {
+      mockFetch.mockReturnValue(jsonResponse([]))
+
+      await getJobHealth('abc')
+
+      expect(mockFetch.mock.calls[0][0] as string).toContain('/abc/jobs/health')
+    })
+
+    it('sends only the HTTP error filters that are set', async () => {
+      mockFetch.mockReturnValue(jsonResponse({ data: [], total: 0, page: 0, size: 25 }))
+
+      await getHttpErrors('abc', { url: '/ws/order/x/', page: 1, size: 25 })
+
+      const url = mockFetch.mock.calls[0][0] as string
+      expect(url).toContain('/abc/http-errors?')
+      expect(url).toContain('url=%2Fws%2Forder%2Fx%2F')
+      expect(url).not.toContain('cause=')
+      expect(url).toContain('page=1')
+    })
+
+    it('passes the window size and the window filter for contention', async () => {
+      mockFetch.mockReturnValue(jsonResponse({ data: [], total: 0, page: 0, size: 25 }))
+
+      await getContentionSummary('abc', 30)
+      await getContentionEvents('abc', { type: 'OPTIMISTIC_LOCK', timeFrom: '2026-12-14T11:20:00', timeTo: '2026-12-14T11:30:00' })
+
+      expect(mockFetch.mock.calls[0][0] as string).toContain('/abc/transaction-contention/summary?bucketMinutes=30')
+      const url = mockFetch.mock.calls[1][0] as string
+      expect(url).toContain('type=OPTIMISTIC_LOCK')
+      expect(url).toContain('timeFrom=2026-12-14T11%3A20%3A00')
+      expect(url).toContain('timeTo=2026-12-14T11%3A30%3A00')
+      expect(url).not.toContain('component=')
     })
   })
 

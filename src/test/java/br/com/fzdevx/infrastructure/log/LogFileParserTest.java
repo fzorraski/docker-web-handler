@@ -65,6 +65,41 @@ class LogFileParserTest {
         assertTrue(result.getOrphanRequests().isEmpty());
     }
 
+    // ---- HTTP 500 requests and transaction contention ----
+
+    @Test
+    void extractsHttp500WithItsRequestAndTheContentionBehindIt() throws IOException {
+        Path file = writeLog(
+                "2026-12-14 05:59:03,100 INFO  [stdout] (default task-7) AplicativoWS/sendScreenLogToWms Request = {\"screen\":\"x\"}",
+                "2026-12-14 05:59:03,383 ERROR [org.hibernate.engine.jdbc.batch.internal.BatchingBatch] (default task-7) HHH000315: Exception executing batch [org.hibernate.StaleStateException: Batch update returned unexpected row count from update [0]; actual row count: 0; expected: 1]",
+                "2026-12-14 05:59:03,385 ERROR [org.jboss.as.ejb3.invocation] (default task-7) WFLYEJB0034: EJB Invocation failed on component DeviceFacadeBean for method public abstract void de.linogistix.los.device.facade.DeviceFacade.setCurrentTask(java.lang.String,java.lang.String): javax.ejb.EJBTransactionRolledbackException",
+                "\tat org.jboss.as.ejb3.tx.CMTTxInterceptor.handleEndTransactionException(CMTTxInterceptor.java:137)",
+                "Caused by: javax.persistence.OptimisticLockException: Batch update returned unexpected row count from update [0]; actual row count: 0; expected: 1",
+                "2026-12-14 05:59:03,388 ERROR [io.undertow.request] (default task-7) UT005023: Exception handling request to /los-mobile/ws/app/sendScreenLogToWms/: org.jboss.resteasy.spi.UnhandledException: javax.ejb.EJBTransactionRolledbackException: javax.transaction.RollbackException: ARJUNA016053: Could not commit transaction.",
+                "\tat org.jboss.resteasy.core.ExceptionHandler.handleApplicationException(ExceptionHandler.java:82)",
+                "Caused by: org.hibernate.StaleStateException: Batch update returned unexpected row count from update [0]; actual row count: 0; expected: 1",
+                "\t... 141 more",
+                "2026-12-14 05:59:04,000 INFO  [stdout] (default task-8) Some message"
+        );
+
+        LogAnalysis result = parser.analyze(List.of(file), List.of("test.log"), LogPreset.WILDFLY, 1000, AnalysisOptions.all());
+
+        assertEquals(1, result.getHttpErrors().size());
+        HttpRequestError error = result.getHttpErrors().getFirst();
+        assertEquals("/los-mobile/ws/app/sendScreenLogToWms/", error.url());
+        assertEquals("org.hibernate.StaleStateException", error.rootCauseType());
+        assertEquals(6, error.lineNumber());
+        assertEquals(1, error.requestLineNumber());
+        assertEquals("AplicativoWS/sendScreenLogToWms", error.requestEndpoint());
+
+        // Hibernate, the EJB and Undertow all report the same failure: one incident.
+        assertEquals(1, result.getContentionEvents().size());
+        ContentionEvent event = result.getContentionEvents().getFirst();
+        assertEquals(ContentionType.OPTIMISTIC_LOCK, event.type());
+        assertEquals(List.of("DeviceFacadeBean.setCurrentTask"), event.components());
+        assertEquals(2, event.lineNumber());
+    }
+
     // ---- Log line parsing ----
 
     @Test

@@ -32,6 +32,10 @@ public class LogAnalysis {
     private List<ExceptionLocationSummary> exceptionAnalysis;
     private List<ScreenMetric> screenMetrics = List.of();
     private boolean screenMetricsTruncated;
+    private List<HttpRequestError> httpErrors = List.of();
+    private boolean httpErrorsTruncated;
+    private List<ContentionEvent> contentionEvents = List.of();
+    private boolean contentionEventsTruncated;
     /**
      * Label and uploader are stamped by the creating request and then read by other
      * users' request threads through the shared analysis cache. Both are volatile so
@@ -141,6 +145,28 @@ public class LogAnalysis {
     public void setScreenMetrics(List<ScreenMetric> screenMetrics, boolean truncated) {
         this.screenMetrics = screenMetrics != null ? screenMetrics : List.of();
         this.screenMetricsTruncated = truncated;
+    }
+
+    /** Requests answered with HTTP 500 because an exception escaped the handler. */
+    public List<HttpRequestError> getHttpErrors() { return httpErrors; }
+
+    /** True when the log had more HTTP errors than the configured limit and the rest were left out. */
+    public boolean isHttpErrorsTruncated() { return httpErrorsTruncated; }
+
+    public void setHttpErrors(List<HttpRequestError> httpErrors, boolean truncated) {
+        this.httpErrors = httpErrors != null ? httpErrors : List.of();
+        this.httpErrorsTruncated = truncated;
+    }
+
+    /** Transaction contention incidents (optimistic lock, marked rollback, idle in transaction...). */
+    public List<ContentionEvent> getContentionEvents() { return contentionEvents; }
+
+    /** True when the log had more incidents than the configured limit and the rest were left out. */
+    public boolean isContentionEventsTruncated() { return contentionEventsTruncated; }
+
+    public void setContentionEvents(List<ContentionEvent> contentionEvents, boolean truncated) {
+        this.contentionEvents = contentionEvents != null ? contentionEvents : List.of();
+        this.contentionEventsTruncated = truncated;
     }
 
     public List<ExceptionLocationSummary> getExceptionAnalysis() { return exceptionAnalysis; }

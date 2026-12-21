@@ -82,6 +82,10 @@ public final class AnalysisSummaryMapper {
         map.put("screenMetricCount", a.getScreenMetrics().size());
         map.put("screenMetricsTruncated", a.isScreenMetricsTruncated());
         map.put("screenMetricErrorCount", (int) a.getScreenMetrics().stream().filter(ScreenMetric::failed).count());
+        map.put("httpErrorCount", a.getHttpErrors().size());
+        map.put("httpErrorsTruncated", a.isHttpErrorsTruncated());
+        map.put("contentionEventCount", a.getContentionEvents().size());
+        map.put("contentionEventsTruncated", a.isContentionEventsTruncated());
         map.put("customFields", customFieldsSummary);
         map.put("criticalIssueCount", criticalIssueCount);
         map.put("criticalIssueSummaries", criticalIssueSummaries);
