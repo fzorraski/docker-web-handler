@@ -35,11 +35,12 @@ public record TimeProfile(
 
     public record Day(String date, long calls) {}
 
-    /** Sums are kept (not averages) so buckets can be merged into a wider window; P95 cannot be merged. */
+    /** Sums are kept (not averages) so buckets can be merged into a wider window; the median and P95 cannot be merged. */
     public record Bucket(
             int minuteOfDay,
             long calls,
             long totalDurationMs,
+            long p50DurationMs,
             long p95DurationMs,
             long maxDurationMs,
             long slowCalls,

@@ -23,6 +23,8 @@ export interface TimelineRow {
   bCalls: number
   aAvg: number | null
   bAvg: number | null
+  aP50: number | null
+  bP50: number | null
   aP95: number | null
   bP95: number | null
   /** bCalls - aCalls */
@@ -134,7 +136,7 @@ export function formatCalls(calls: number): string {
 
 /**
  * A profile that adds several days together, turned into the average day: calls, time and
- * slow calls divided by the number of days. Averages per call do not change; P95 and max
+ * slow calls divided by the number of days. Averages per call do not change; P50, P95 and max
  * stay those of all the days. A single-day profile comes back as it is.
  */
 export function averagePerDay(profile: TimeProfile): TimeProfile {
@@ -231,6 +233,8 @@ export function compareTimeline(a: TimeProfile, b: TimeProfile): TimelineRow[] {
       minuteOfDay: minute,
       label: formatMinuteOfDay(minute),
       aCalls, bCalls, aAvg, bAvg,
+      aP50: ba && ba.calls > 0 ? ba.p50DurationMs : null,
+      bP50: bb && bb.calls > 0 ? bb.p50DurationMs : null,
       aP95: ba && ba.calls > 0 ? ba.p95DurationMs : null,
       bP95: bb && bb.calls > 0 ? bb.p95DurationMs : null,
       callsDelta: bCalls - aCalls,
@@ -315,7 +319,7 @@ export function usageMix(a: TimeProfile, b: TimeProfile, range: MinuteRange | nu
 
 /**
  * The part of a profile that belongs to one endpoint, so its traffic can be lined up over
- * the day like the whole profile. P95 and max are per bucket, not per endpoint, and come
+ * the day like the whole profile. P50, P95 and max are per bucket, not per endpoint, and come
  * back as 0: callers must not show them.
  */
 export function restrictToEndpoint(profile: TimeProfile, endpoint: string): TimeProfile {
@@ -327,6 +331,7 @@ export function restrictToEndpoint(profile: TimeProfile, endpoint: string): Time
       minuteOfDay: bucket.minuteOfDay,
       calls: slice.calls,
       totalDurationMs: slice.totalDurationMs,
+      p50DurationMs: 0,
       p95DurationMs: 0,
       maxDurationMs: 0,
       slowCalls: slice.slowCalls,

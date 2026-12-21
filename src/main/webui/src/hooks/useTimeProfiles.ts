@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getTimeProfile, type InsightsSource, type TimeProfile, type TimeWindow } from '../services/logAnalyzerService'
 import { dayWindow } from '../utils/timeProfileComparison'
 
@@ -23,15 +23,15 @@ interface Loaded {
   source: InsightsSource
   a: TimeProfile | null
   b: TimeProfile | null
-  daysA: { id: string; days: Days } | null
-  daysB: { id: string; days: Days } | null
+  /** every day of each profiled analysis, by `source:id`: it follows the analysis when the sides are swapped */
+  days: Record<string, Days>
   loading: boolean
   error: boolean
 }
 
 const EMPTY: Days = []
 const NOTHING: Loaded = {
-  idA: null, idB: null, source: 'api', a: null, b: null, daysA: null, daysB: null, loading: false, error: false,
+  idA: null, idB: null, source: 'api', a: null, b: null, days: {}, loading: false, error: false,
 }
 
 /**
@@ -52,6 +52,8 @@ export function useTimeProfiles(
   const [state, setState] = useState<Loaded>(NOTHING)
   const [attempt, setAttempt] = useState(0)
   const retry = useCallback(() => setAttempt(n => n + 1), [])
+  // What the profiles on screen were asked with, to tell a swap of the sides from a new request.
+  const shown = useRef<string | null>(null)
 
   useEffect(() => {
     // Not shown yet, or nothing to compare: keep what is loaded (the day lists above all).
@@ -59,6 +61,17 @@ export function useTimeProfiles(
     let cancelled = false
     const keyA = `${source}:${idA}`
     const keyB = `${source}:${idB}`
+    const request = (first: string, firstDay: string | null, second: string, secondDay: string | null) =>
+      [source, bucketMinutes, first, firstDay, second, secondDay].join('|')
+    const asked = request(idA, dayA, idB, dayB)
+    const swapped = request(idB, dayB, idA, dayA)
+    // The same two profiles with the sides exchanged: nothing to fetch.
+    if (shown.current === swapped && swapped !== asked) {
+      shown.current = asked
+      setState(s => ({ ...s, idA, idB, a: s.b, b: s.a, loading: false, error: false }))
+      return
+    }
+    shown.current = null
     setState(s => ({ ...s, loading: true, error: false }))
     const load = (id: string, window?: TimeWindow) =>
       source === 'api' ? getTimeProfile(id, bucketMinutes, window) : getTimeProfile(id, bucketMinutes, window, source)
@@ -67,13 +80,14 @@ export function useTimeProfiles(
       load(idB, dayB ? dayWindow(dayB) : undefined),
     ]).then(([a, b]) => {
       if (cancelled) return
-      setState(s => ({
-        idA, idB, source, a, b,
+      shown.current = asked
+      setState(s => {
         // An unfiltered profile lists every day; a filtered one only the chosen day.
-        daysA: dayA && s.daysA?.id === keyA ? s.daysA : { id: keyA, days: a.days },
-        daysB: dayB && s.daysB?.id === keyB ? s.daysB : { id: keyB, days: b.days },
-        loading: false, error: false,
-      }))
+        const days = { ...s.days }
+        if (!dayA || !days[keyA]) days[keyA] = a.days
+        if (!dayB || !days[keyB]) days[keyB] = b.days
+        return { idA, idB, source, a, b, days, loading: false, error: false }
+      })
     }).catch(() => {
       if (!cancelled) setState(s => ({ ...s, idA, idB, source, a: null, b: null, loading: false, error: true }))
     })
@@ -85,8 +99,8 @@ export function useTimeProfiles(
   return {
     a: current ? state.a : null,
     b: current ? state.b : null,
-    daysA: state.daysA?.id === `${source}:${idA}` ? state.daysA.days : EMPTY,
-    daysB: state.daysB?.id === `${source}:${idB}` ? state.daysB.days : EMPTY,
+    daysA: state.days[`${source}:${idA}`] ?? EMPTY,
+    daysB: state.days[`${source}:${idB}`] ?? EMPTY,
     loading: selected && state.loading,
     error: current && state.error,
     retry,

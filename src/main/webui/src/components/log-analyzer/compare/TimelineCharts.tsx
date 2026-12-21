@@ -16,7 +16,7 @@ interface Props {
   rows: TimelineRow[]
   labelA: string
   labelB: string
-  /** False when the rows have no P95 (a single endpoint's slice of the profile). */
+  /** False when the rows have no P50 or P95 (a single endpoint's slice of the profile). */
   allowP95?: boolean
   /** Window of the day to shade on both charts. */
   highlight?: MinuteRange | null
@@ -29,7 +29,7 @@ export function TimelineCharts({ rows, labelA, labelB, allowP95 = true, highligh
   const { t } = useTranslation()
   const theme = useTheme()
   const isDark = theme.palette.mode === 'dark'
-  const [chosenMetric, setMetric] = useState<'avg' | 'p95'>('avg')
+  const [chosenMetric, setMetric] = useState<'avg' | 'p50' | 'p95'>('avg')
   const metric = allowP95 ? chosenMetric : 'avg'
   const nameA = `A: ${labelA}`
   const nameB = `B: ${labelB}`
@@ -41,8 +41,8 @@ export function TimelineCharts({ rows, labelA, labelB, allowP95 = true, highligh
 
   const { chartData, yTicks, clipped, canClip } = useMemo(() => {
     const real = rows.map(r => ({
-      aMs: metric === 'avg' ? (r.aAvg === null ? null : Math.round(r.aAvg)) : r.aP95,
-      bMs: metric === 'avg' ? (r.bAvg === null ? null : Math.round(r.bAvg)) : r.bP95,
+      aMs: metric === 'avg' ? (r.aAvg === null ? null : Math.round(r.aAvg)) : metric === 'p50' ? r.aP50 : r.aP95,
+      bMs: metric === 'avg' ? (r.bAvg === null ? null : Math.round(r.bAvg)) : metric === 'p50' ? r.bP50 : r.bP95,
     }))
     const values = real.flatMap(v => [v.aMs, v.bMs]).filter((v): v is number => v !== null)
     const fence = peakCap(values)
@@ -156,6 +156,7 @@ export function TimelineCharts({ rows, labelA, labelB, allowP95 = true, highligh
           {allowP95 && (
             <ToggleButtonGroup size="small" exclusive value={metric} onChange={(_, v) => { if (v) setMetric(v) }}>
               <ToggleButton value="avg" sx={{ textTransform: 'none', py: 0, px: 1 }}>{t('logAnalyzer.compare.metricAvg')}</ToggleButton>
+              <ToggleButton value="p50" sx={{ textTransform: 'none', py: 0, px: 1 }}>P50</ToggleButton>
               <ToggleButton value="p95" sx={{ textTransform: 'none', py: 0, px: 1 }}>P95</ToggleButton>
             </ToggleButtonGroup>
           )}

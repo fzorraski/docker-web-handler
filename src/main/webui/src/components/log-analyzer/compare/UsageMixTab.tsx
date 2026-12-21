@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import {
   Alert, Autocomplete, Box, Chip, IconButton, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
-  TableSortLabel, TextField, Tooltip, Typography, useTheme,
+  TableSortLabel, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, useTheme,
 } from '@mui/material'
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip as RechartsTooltip, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, CartesianGrid, Legend, ReferenceLine, ResponsiveContainer, Tooltip as RechartsTooltip, XAxis, YAxis } from 'recharts'
 import { HelpOutline } from '@mui/icons-material'
 import { useTranslation } from 'react-i18next'
 import type { TimeProfile } from '../../../services/logAnalyzerService'
@@ -46,6 +46,7 @@ export function UsageMixTab({ a, b, labelA, labelB, controls, range }: Props) {
   const [sort, setSort] = useState<SortField>('shareDelta')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
   const [chosenEndpoint, setEndpoint] = useState<string | null>(null)
+  const [ranking, setRanking] = useState<'share' | 'calls'>('share')
 
   const mix = useMemo(() => usageMix(a, b, range), [a, b, range])
   // Rarely called endpoints the server grouped into one row to keep the profile small.
@@ -83,7 +84,23 @@ export function UsageMixTab({ a, b, labelA, labelB, controls, range }: Props) {
     b: Number(r.bShare.toFixed(1)),
   })), [visible])
 
+  // The share chart hides how many calls moved, so this one ranks the rows by that instead.
+  const deltaData = useMemo(() => visible
+    .filter(r => r.callsDelta !== 0)
+    .sort((x, y) => Math.abs(y.callsDelta) - Math.abs(x.callsDelta))
+    .slice(0, CHART_ROWS)
+    .map(r => ({
+      endpoint: r.endpoint.length > 30 ? r.endpoint.substring(0, 28) + '...' : r.endpoint,
+      // One series per direction, so each bar, its tooltip line and the legend take the side's colour.
+      a: r.callsDelta < 0 ? Number(r.callsDelta.toFixed(1)) : null,
+      b: r.callsDelta > 0 ? Number(r.callsDelta.toFixed(1)) : null,
+      label: `${formatCallsDelta(r.callsDelta, r.callsPct)} · A ${formatCalls(r.aCalls)} → B ${formatCalls(r.bCalls)}`,
+    })), [visible])
+
   // A side averaged over several days shows calls per day, and its header says so.
+  // With no difference in calls there is nothing to rank by it, and the switch is not offered.
+  const byCalls = ranking === 'calls' && deltaData.length > 0
+
   const callsHeader = (side: 'A' | 'B', profile: TimeProfile) =>
     t(profile.averagedDays ? 'logAnalyzer.compare.colCallsPerDay' : 'logAnalyzer.compare.colCalls', { side })
 
@@ -149,35 +166,75 @@ export function UsageMixTab({ a, b, labelA, labelB, controls, range }: Props) {
         <Alert severity="info">{t('logAnalyzer.compare.mixEmpty')}</Alert>
       ) : (
         <>
+          {/* One ranking at a time: by share or by number of calls, so the table stays in reach. */}
           <Paper elevation={0} sx={{ p: 2, mb: 2, border: '1px solid', borderColor: 'divider' }}>
             <Stack direction="row" alignItems="center" spacing={0.5} mb={1}>
-              <Typography variant="subtitle2" fontWeight={600}>{t('logAnalyzer.compare.mixChart')}</Typography>
+              <Typography variant="subtitle2" fontWeight={600}>
+                {t(byCalls ? 'logAnalyzer.compare.deltaChart' : 'logAnalyzer.compare.mixChart')}
+              </Typography>
               <Tooltip arrow placement="right-start" slotProps={{ tooltip: { sx: { maxWidth: 460 } } }} title={
                 <Box component="ul" sx={{ m: 0, pl: 2, py: 0.5, '& li': { mb: 0.5 } }}>
-                  <li>{t('logAnalyzer.compare.mixHelpShare')}</li>
-                  <li>{t('logAnalyzer.compare.mixHelpBars')}</li>
-                  <li>{t('logAnalyzer.compare.mixHelpTop', { count: CHART_ROWS })}</li>
-                  <li>{t('logAnalyzer.compare.mixHelpWhy')}</li>
-                  <li>{t('logAnalyzer.compare.mixHelpCaution')}</li>
+                  {byCalls ? (
+                    <>
+                      <li>{t('logAnalyzer.compare.deltaHelpBars')}</li>
+                      <li>{t('logAnalyzer.compare.deltaHelpTop', { count: CHART_ROWS })}</li>
+                      <li>{t('logAnalyzer.compare.deltaHelpCaution')}</li>
+                    </>
+                  ) : (
+                    <>
+                      <li>{t('logAnalyzer.compare.mixHelpShare')}</li>
+                      <li>{t('logAnalyzer.compare.mixHelpBars')}</li>
+                      <li>{t('logAnalyzer.compare.mixHelpTop', { count: CHART_ROWS })}</li>
+                      <li>{t('logAnalyzer.compare.mixHelpWhy')}</li>
+                      <li>{t('logAnalyzer.compare.mixHelpCaution')}</li>
+                    </>
+                  )}
                 </Box>
               }>
-                <IconButton size="small" aria-label={t('logAnalyzer.compare.mixHelpTitle')}>
+                <IconButton size="small" aria-label={t(byCalls ? 'logAnalyzer.compare.deltaHelpTitle' : 'logAnalyzer.compare.mixHelpTitle')}>
                   <HelpOutline fontSize="small" />
                 </IconButton>
               </Tooltip>
+              <Box sx={{ flex: 1 }} />
+              {deltaData.length > 0 && (
+                <ToggleButtonGroup size="small" exclusive value={byCalls ? 'calls' : 'share'}
+                  onChange={(_, v) => { if (v) setRanking(v) }}>
+                  <ToggleButton value="share" sx={{ textTransform: 'none', py: 0, px: 1 }}>{t('logAnalyzer.compare.rankShare')}</ToggleButton>
+                  <ToggleButton value="calls" sx={{ textTransform: 'none', py: 0, px: 1 }}>{t('logAnalyzer.compare.rankCalls')}</ToggleButton>
+                </ToggleButtonGroup>
+              )}
             </Stack>
-            <ResponsiveContainer width="100%" height={Math.max(160, chartData.length * 34 + 50)}>
-              <BarChart data={chartData} layout="vertical" margin={{ left: 10, right: 20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#333' : '#eee'} />
-                <XAxis type="number" tick={axisTick} tickFormatter={(v: number) => `${v}%`} />
-                <YAxis type="category" dataKey="endpoint" tick={{ ...axisTick, fontSize: 10 }} width={190} />
-                <RechartsTooltip contentStyle={{ backgroundColor: isDark ? '#1e1e2e' : '#fff', border: 'none', fontSize: 12 }}
-                  formatter={(v) => `${v}%`} />
-                <Legend />
-                <Bar dataKey="a" name={`A: ${labelA}`} fill={SIDE_COLORS.A} radius={[0, 3, 3, 0]} />
-                <Bar dataKey="b" name={`B: ${labelB}`} fill={SIDE_COLORS.B} radius={[0, 3, 3, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            {byCalls ? (
+              <ResponsiveContainer width="100%" height={Math.max(160, deltaData.length * 26 + 50)}>
+                <BarChart data={deltaData} layout="vertical" margin={{ left: 10, right: 20 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#333' : '#eee'} />
+                  <XAxis type="number" tick={axisTick}
+                    tickFormatter={(v: number) => `${v > 0 ? '+' : ''}${formatCalls(v)}`} />
+                  <YAxis type="category" dataKey="endpoint" tick={{ ...axisTick, fontSize: 10 }} width={190} />
+                  <RechartsTooltip contentStyle={{ backgroundColor: isDark ? '#1e1e2e' : '#fff', border: 'none', fontSize: 12 }}
+                    formatter={(_v, _name, item) => [item.payload.label, t('logAnalyzer.compare.colCallsDelta')]} />
+                  <ReferenceLine x={0} stroke={isDark ? '#777' : '#999'} />
+                  <Legend />
+                  <Bar dataKey="a" stackId="delta" name={t('logAnalyzer.compare.deltaLegend', { side: 'A', label: labelA })}
+                    fill={SIDE_COLORS.A} radius={[3, 0, 0, 3]} />
+                  <Bar dataKey="b" stackId="delta" name={t('logAnalyzer.compare.deltaLegend', { side: 'B', label: labelB })}
+                    fill={SIDE_COLORS.B} radius={[0, 3, 3, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <ResponsiveContainer width="100%" height={Math.max(160, chartData.length * 26 + 50)}>
+                <BarChart data={chartData} layout="vertical" margin={{ left: 10, right: 20 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#333' : '#eee'} />
+                  <XAxis type="number" tick={axisTick} tickFormatter={(v: number) => `${v}%`} />
+                  <YAxis type="category" dataKey="endpoint" tick={{ ...axisTick, fontSize: 10 }} width={190} />
+                  <RechartsTooltip contentStyle={{ backgroundColor: isDark ? '#1e1e2e' : '#fff', border: 'none', fontSize: 12 }}
+                    formatter={(v) => `${v}%`} />
+                  <Legend />
+                  <Bar dataKey="a" name={`A: ${labelA}`} fill={SIDE_COLORS.A} radius={[0, 3, 3, 0]} />
+                  <Bar dataKey="b" name={`B: ${labelB}`} fill={SIDE_COLORS.B} radius={[0, 3, 3, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </Paper>
 
           <TableContainer sx={stickyTableContainerSx}>

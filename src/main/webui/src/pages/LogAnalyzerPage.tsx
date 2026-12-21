@@ -7,14 +7,14 @@ import {
   alpha, useTheme,
 } from '@mui/material'
 import {
-  CloudUpload, MergeType, Cancel, DeleteForever, Visibility, Warning, Download, Summarize,
+  CloudUpload, CompareArrows, MergeType, Cancel, DeleteForever, Visibility, Warning, Download, Summarize,
   Description, CalendarToday, PersonOutline,
   Article, SyncAlt, Hub, AccountTree, ErrorOutline, BugReport,
   Work, WarningAmber, HelpOutline, Code, Extension, Monitor,
   ReportProblem, LockClock,
 } from '@mui/icons-material'
 import { useTranslation } from 'react-i18next'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useNotification } from '../components/NotificationProvider'
 import { isBinaryFile } from '../utils/logFileCheck'
 import { useAuth } from '../components/AuthProvider'
@@ -83,6 +83,8 @@ export default function LogAnalyzerPage() {
   const { notify } = useNotification()
   const { hasPermission } = useAuth()
   const canAnalyze = hasPermission(P.LOGS_ANALYZE)
+  const canCompare = hasPermission(P.LOGS_COMPARE)
+  const navigate = useNavigate()
   const theme = useTheme()
   const clientTokenRef = useRef(
     typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID === 'function'
@@ -149,6 +151,11 @@ export default function LogAnalyzerPage() {
 
   // Compose
   const [composeIds, setComposeIds] = useState<Set<string>>(new Set())
+  // The ticked analyses that still exist: one deleted here or by someone else no longer counts.
+  const ticked = useMemo(() => analyses.filter(a => composeIds.has(a.id)), [analyses, composeIds])
+  useEffect(() => {
+    setComposeIds(prev => prev.size === ticked.length ? prev : new Set(ticked.map(a => a.id)))
+  }, [ticked])
 
   // Drag and drop
   const [isDragging, setIsDragging] = useState(false)
@@ -420,11 +427,19 @@ export default function LogAnalyzerPage() {
     }
   }, [deleteTarget, selectedId, refreshList, notify])
 
+  // The earlier log becomes side A, so "B faster" reads as "it got faster".
+  const handleOpenCompare = useCallback(() => {
+    const [first, second] = [...ticked]
+      .sort((x, y) => (x.timeRangeStart ?? '').localeCompare(y.timeRangeStart ?? ''))
+    if (ticked.length !== 2) return
+    navigate(`/compare?a=${encodeURIComponent(first.id)}&b=${encodeURIComponent(second.id)}`)
+  }, [ticked, navigate])
+
   const handleCompose = useCallback(async () => {
-    if (composeIds.size < 2) return
+    if (ticked.length < 2) return
     try {
       const ticket = await prepareComposeAnalysis({
-        ids: Array.from(composeIds),
+        ids: ticked.map(a => a.id),
         preset: selectedPreset,
         slowThresholdMs: slowThreshold,
       })
@@ -450,7 +465,7 @@ export default function LogAnalyzerPage() {
     } catch (err) {
       notify(err instanceof Error ? err.message : t('logAnalyzer.compose.error'), 'error')
     }
-  }, [composeIds, selectedPreset, slowThreshold, refreshList, notify, t, sse])
+  }, [ticked, selectedPreset, slowThreshold, refreshList, notify, t, sse])
 
   const presetObj = useMemo(
     () => presets.find(p => p.name.toUpperCase() === selectedPreset.toUpperCase()),
@@ -764,10 +779,22 @@ export default function LogAnalyzerPage() {
               color={analyses.length >= maxFiles ? 'warning' : 'default'}
               sx={{ fontWeight: 600, fontSize: '0.7rem' }}
               title={analyses.length >= maxFiles ? t('logAnalyzer.upload.capacityFull') : ''} />
-            {composeIds.size >= 2 && (
+            {/* composing creates an analysis: not offered to who may only read */}
+            {canAnalyze && ticked.length >= 2 && (
               <Button size="small" variant="outlined" startIcon={<MergeType />} onClick={handleCompose}>
-                {t('logAnalyzer.compose.button')} ({composeIds.size})
+                {t('logAnalyzer.compose.button')} ({ticked.length})
               </Button>
+            )}
+            {/* Always visible to whoever may compare, so the ticks on the cards explain themselves. */}
+            {canCompare && analyses.length >= 2 && (
+              <Tooltip arrow title={ticked.length === 2 ? '' : t('logAnalyzer.compare.openCompareHint')}>
+                <span>
+                  <Button size="small" variant="outlined" startIcon={<CompareArrows />}
+                    disabled={ticked.length !== 2} onClick={handleOpenCompare}>
+                    {t('logAnalyzer.compare.openCompare')}
+                  </Button>
+                </span>
+              </Tooltip>
             )}
           </Stack>
 

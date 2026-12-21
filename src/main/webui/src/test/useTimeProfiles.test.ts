@@ -44,6 +44,23 @@ describe('useTimeProfiles', () => {
     expect(tagOf(result.current.b)).toBe('api:b')
   })
 
+  it('exchanges the sides without loading again, and each day list follows its analysis', async () => {
+    const { result, rerender } = render('a', 'b', 15, null, null, true)
+    await waitFor(() => expect(result.current.a).not.toBeNull())
+    rerender(['a', 'b', 15, '2026-05-15', null, true])
+    await waitFor(() => expect(result.current.a?.from).toBe('2026-05-15T00:00:00'))
+    const calls = getTimeProfile.mock.calls.length
+
+    rerender(['b', 'a', 15, null, '2026-05-15', true])
+
+    await waitFor(() => expect(tagOf(result.current.a)).toBe('api:b'))
+    expect(result.current.b?.from).toBe('2026-05-15T00:00:00')
+    expect(getTimeProfile).toHaveBeenCalledTimes(calls)
+    // the narrowed analysis, now on side B, still offers every day it holds
+    expect(result.current.daysB).toEqual(DAYS)
+    expect(result.current.daysA).toEqual(DAYS)
+  })
+
   it('keeps the full day list of a side while it is narrowed to one day', async () => {
     const { result, rerender } = render('a', 'b', 15, null, null, true)
     await waitFor(() => expect(result.current.a).not.toBeNull())

@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { Fragment, useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
-  Alert, Autocomplete, Box, Button, Chip, LinearProgress, ToggleButton, ToggleButtonGroup, Paper, Stack, Tab, Table, TableHead, TableRow, TableCell, TableBody,
-  TableContainer, TableSortLabel, Tabs, TextField, Typography,
+  Alert, Autocomplete, Box, Button, Chip, IconButton, LinearProgress, ToggleButton, ToggleButtonGroup, Paper, Stack, Tab, Table, TableHead, TableRow, TableCell, TableBody,
+  TableContainer, TableSortLabel, Tabs, TextField, Tooltip, Typography,
   alpha, useTheme,
 } from '@mui/material'
-import { CloudUpload, Download } from '@mui/icons-material'
+import { CloudUpload, Download, SwapHoriz } from '@mui/icons-material'
+import { Link, useSearchParams } from 'react-router-dom'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer } from 'recharts'
 import { useTranslation } from 'react-i18next'
 import { useTableHeaderTheme } from '../hooks/useTableHeaderTheme'
@@ -23,6 +24,9 @@ import { ComparisonInsights } from '../components/log-analyzer/compare/Compariso
 
 type CompareTab = 'endpoints' | 'timeline' | 'usageMix'
 
+/** What an analysis id may look like when it arrives in the address. */
+const ANALYSIS_ID = /^[A-Za-z0-9_-]{1,64}$/
+
 interface ComparisonRow {
   endpoint: string
   a: EndpointStats | null
@@ -40,6 +44,10 @@ export default function StatsComparisonPage() {
   const { notify } = useNotification()
 
   const [analyses, setAnalyses] = useState<AnalysisSummary[]>([])
+  // Known only after the list answered, so "no analyses" is not claimed while it is still loading.
+  const [analysesLoaded, setAnalysesLoaded] = useState(false)
+  // A list that could not be read is not an empty list: it gets an error and a retry.
+  const [analysesFailed, setAnalysesFailed] = useState(false)
   const [exportA, setExportA] = useState<StatsExport | null>(null)
   const [exportB, setExportB] = useState<StatsExport | null>(null)
   const [sort, setSort] = useState<string>('deltaPct')
@@ -95,21 +103,44 @@ export default function StatsComparisonPage() {
   // Which analysis each side is fetching, so the click is acknowledged before the data arrives.
   const [loadingSource, setLoadingSource] = useState<{ A?: string; B?: string }>({})
 
+  // The address names the two analyses on screen (/compare?a=<id>&b=<id>), so it can be
+  // reloaded or sent to someone and shows the same comparison, the same way round.
+  const [searchParams, setSearchParams] = useSearchParams()
+  // The analysis each side holds or is loading, so the address is not loaded back onto itself.
+  const applied = useRef<{ A: string | null; B: string | null }>({ A: null, B: null })
+  // The analysis each side really shows.
+  const onScreen = useRef<{ A: string | null; B: string | null }>({ A: null, B: null })
+  const showInAddress = useCallback((a: string | null, b: string | null) => {
+    onScreen.current = { A: a, B: b }
+    applied.current = { A: a, B: b }
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev)
+      if (a) next.set('a', a); else next.delete('a')
+      if (b) next.set('b', b); else next.delete('b')
+      return next
+    }, { replace: true })
+  }, [setSearchParams])
+
   const setSource = useCallback((target: 'A' | 'B', data: StatsExport | null, analysisId: string | null) => {
     // The window was chosen for the traffic of the old source and may not even exist in the new one.
     clearWindow()
     if (target === 'A') { setExportA(data); setIdA(analysisId); setDayA(null) }
     else { setExportB(data); setIdB(analysisId); setDayB(null) }
-  }, [clearWindow])
+    showInAddress(target === 'A' ? analysisId : onScreen.current.A, target === 'B' ? analysisId : onScreen.current.B)
+  }, [clearWindow, showInAddress])
 
   const handleSort = (field: string, defaultDir: 'asc' | 'desc' = 'asc') => {
     if (sort === field) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
     else { setSort(field); setSortDir(defaultDir) }
   }
 
-  useEffect(() => {
-    logService.listAnalyses().then(setAnalyses).catch(() => {})
+  const loadAnalyses = useCallback(() => {
+    setAnalysesFailed(false)
+    logService.listAnalyses()
+      .then(list => { setAnalyses(list); setAnalysesLoaded(true) })
+      .catch(() => setAnalysesFailed(true))
   }, [])
+  useEffect(() => { loadAnalyses() }, [loadAnalyses])
 
   const loadFromAnalysis = useCallback(async (target: 'A' | 'B', id: string) => {
     setLoadingSource(s => ({ ...s, [target]: id }))
@@ -120,10 +151,38 @@ export default function StatsComparisonPage() {
       setSource(target, data, id)
     } catch {
       notify(t('logAnalyzer.compare.loadAnalysisFailed'), 'error')
+      // An id the address named and that could not be loaded (deleted since) leaves the address.
+      showInAddress(onScreen.current.A, onScreen.current.B)
     } finally {
       setLoadingSource(s => ({ ...s, [target]: undefined }))
     }
-  }, [setSource, notify, t])
+  }, [setSource, showInAddress, notify, t])
+
+  // Opened from the Log Analyzer or from a shared link: load what the address names and
+  // this page does not show yet. Each id is tried once, so a failed one is not asked again.
+  const loadLinked = useRef(loadFromAnalysis)
+  loadLinked.current = loadFromAnalysis
+  useEffect(() => {
+    for (const side of ['A', 'B'] as const) {
+      const wanted = searchParams.get(side === 'A' ? 'a' : 'b')
+      // Anyone can write a link: only something shaped like an analysis id is ever requested.
+      if (wanted && ANALYSIS_ID.test(wanted) && wanted !== applied.current[side]) {
+        applied.current[side] = wanted
+        void loadLinked.current(side, wanted)
+      }
+    }
+  }, [searchParams])
+
+  /**
+   * Turns the comparison around: every verdict is stated about B. Each side keeps its day,
+   * and the window stays: it is a time of day, the same on both sides.
+   */
+  const swapSides = () => {
+    setExportA(exportB); setExportB(exportA)
+    setIdA(idB); setIdB(idA)
+    setDayA(dayB); setDayB(dayA)
+    showInAddress(idB, idA)
+  }
 
   const loadFile = useCallback((target: 'A' | 'B') => {
     const input = document.createElement('input')
@@ -356,16 +415,43 @@ export default function StatsComparisonPage() {
 
   return (
     <Box sx={{ ...pageContainerSx, py: { xs: 1.5, sm: 2, md: 3 } }}>
-      <Typography variant="h4" fontWeight={700} mb={3}>
+      <Typography variant="h4" fontWeight={700} mb={0.5}>
         {t('logAnalyzer.compare.title')}
       </Typography>
+      <Typography variant="body2" color="text.secondary" mb={3}>
+        {t('logAnalyzer.compare.subtitle')}
+      </Typography>
+
+      {analysesFailed && (
+        <Alert severity="error" sx={{ mb: 3 }} action={
+          <Button color="inherit" size="small" onClick={loadAnalyses}>{t('containers.loadFailedRetry')}</Button>
+        }>{t('logAnalyzer.compare.analysesFailed')}</Alert>
+      )}
+
+      {/* Nothing to pick from: say why the cards are bare and where the logs come from. */}
+      {analysesLoaded && !analysesFailed && analyses.length === 0 && !exportA && !exportB && (
+        <Alert severity="info" sx={{ mb: 3 }} action={
+          <Button color="inherit" size="small" component={Link} to="/logs" sx={{ whiteSpace: 'nowrap' }}>
+            {t('logAnalyzer.compare.goToAnalyzer')}
+          </Button>
+        }>
+          <Typography variant="body2" fontWeight={600}>{t('logAnalyzer.compare.noAnalysesTitle')}</Typography>
+          <Typography variant="body2">{t('logAnalyzer.compare.noAnalysesHelp')}</Typography>
+        </Alert>
+      )}
 
       {/* Source selection */}
-      <Stack direction="row" spacing={3} mb={3}>
+      <Stack direction="row" spacing={3} mb={3} alignItems="center">
         {(['A', 'B'] as const).map((side) => {
           const data = side === 'A' ? exportA : exportB
           return (
-            <Box key={side} sx={{
+            <Fragment key={side}>
+            {side === 'B' && exportA && exportB && (
+              <Tooltip arrow title={t('logAnalyzer.compare.swapSides')}>
+                <IconButton onClick={swapSides} aria-label={t('logAnalyzer.compare.swapSides')}><SwapHoriz /></IconButton>
+              </Tooltip>
+            )}
+            <Box sx={{
               flex: 1, p: 2.5, borderRadius: 2,
               border: '1px solid', borderColor: data ? 'success.main' : 'divider',
               bgcolor: data ? alpha(theme.palette.success.main, isDark ? 0.06 : 0.03) : 'transparent',
@@ -389,6 +475,9 @@ export default function StatsComparisonPage() {
                   <Button size="small" variant="outlined" startIcon={<CloudUpload />} onClick={() => loadFile(side)}>
                     {t('logAnalyzer.compare.importFile')}
                   </Button>
+                  <Typography variant="caption" color="text.disabled" fontSize="0.65rem">
+                    {t('logAnalyzer.compare.importFileHelp')}
+                  </Typography>
                   {analyses.length > 0 && (
                     <>
                       <Typography variant="caption" color="text.disabled" fontSize="0.65rem">
@@ -410,6 +499,7 @@ export default function StatsComparisonPage() {
                 </Stack>
               )}
             </Box>
+            </Fragment>
           )
         })}
       </Stack>

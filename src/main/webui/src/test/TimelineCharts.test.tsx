@@ -31,7 +31,7 @@ import { TimelineCharts } from '../components/log-analyzer/compare/TimelineChart
 import { compareTimeline, type MinuteRange } from '../utils/timeProfileComparison'
 
 const bucket = (minuteOfDay: number, calls: number, avgMs: number): TimeProfileBucket => ({
-  minuteOfDay, calls, totalDurationMs: calls * avgMs, p95DurationMs: avgMs * 2, maxDurationMs: avgMs * 3, slowCalls: 0,
+  minuteOfDay, calls, totalDurationMs: calls * avgMs, p50DurationMs: avgMs / 2, p95DurationMs: avgMs * 2, maxDurationMs: avgMs * 3, slowCalls: 0,
   endpoints: [{ endpoint: 'x', calls, totalDurationMs: calls * avgMs, slowCalls: 0 }],
 })
 const profile = (buckets: TimeProfileBucket[]): TimeProfile =>
@@ -138,10 +138,12 @@ describe('TimelineCharts duration scale', () => {
     expect(screen.queryByRole('switch', { name: 'clipPeaks' })).not.toBeInTheDocument()
   })
 
-  it('switches the duration chart between the average and the P95', async () => {
+  it('switches the duration chart between the average, the P50 and the P95', async () => {
     const user = userEvent.setup()
     show()
     expect(lineData()[0].bMs).toBe(120)
+    await user.click(screen.getByRole('button', { name: 'P50' }))
+    expect(lineData()[0].bMs).toBe(60)
     await user.click(screen.getByRole('button', { name: 'P95' }))
     expect(lineData()[0].bMs).toBe(240)
   })

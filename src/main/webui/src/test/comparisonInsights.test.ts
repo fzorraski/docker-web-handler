@@ -8,7 +8,7 @@ function bucket(minuteOfDay: number, slices: Slices, slowCalls = 0): TimeProfile
   const endpoints = Object.entries(slices).map(([endpoint, [calls, totalDurationMs]]) =>
     ({ endpoint, calls, totalDurationMs, slowCalls: 0 }))
   return {
-    minuteOfDay, endpoints, slowCalls, p95DurationMs: 0, maxDurationMs: 0,
+    minuteOfDay, endpoints, slowCalls, p50DurationMs: 0, p95DurationMs: 0, maxDurationMs: 0,
     calls: endpoints.reduce((s, e) => s + e.calls, 0),
     totalDurationMs: endpoints.reduce((s, e) => s + e.totalDurationMs, 0),
   }

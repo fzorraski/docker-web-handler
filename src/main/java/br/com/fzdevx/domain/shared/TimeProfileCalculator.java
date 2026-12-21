@@ -120,6 +120,7 @@ public final class TimeProfileCalculator {
 
         Bucket toBucket(int minuteOfDay, Set<String> named) {
             long[] sorted = durations.stream().mapToLong(Long::longValue).sorted().toArray();
+            int p50Idx = Math.max(0, (int) Math.ceil(sorted.length * 0.50) - 1);
             int p95Idx = Math.max(0, (int) Math.ceil(sorted.length * 0.95) - 1);
             Map<String, long[]> kept = new HashMap<>();
             endpoints.forEach((endpoint, slice) -> {
@@ -132,7 +133,7 @@ public final class TimeProfileCalculator {
                     .sorted(Comparator.comparingLong(EndpointSlice::calls).reversed()
                             .thenComparing(EndpointSlice::endpoint))
                     .toList();
-            return new Bucket(minuteOfDay, sorted.length, totalDurationMs, sorted[p95Idx],
+            return new Bucket(minuteOfDay, sorted.length, totalDurationMs, sorted[p50Idx], sorted[p95Idx],
                     maxDurationMs, slowCalls, slices);
         }
     }

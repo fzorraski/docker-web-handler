@@ -118,6 +118,21 @@ class TimeProfileCalculatorTest {
     }
 
     @Test
+    void p50IsTheMedianOfTheBucket_byTheSameRankRuleAsP95() {
+        List<ApiCallPair> calls = new ArrayList<>();
+        for (int i = 1; i <= 100; i++) calls.add(call("A/x", DAY_14.withHour(10), i));
+        assertEquals(50, TimeProfileCalculator.compute(calls, 60, null, null).buckets().getFirst().p50DurationMs());
+
+        // a few very slow calls move the average, not the median
+        List<ApiCallPair> skewed = List.of(call("A/x", DAY_14.withHour(10), 10), call("A/x", DAY_14.withHour(10), 20),
+                call("A/x", DAY_14.withHour(10), 9000));
+        assertEquals(20, TimeProfileCalculator.compute(skewed, 60, null, null).buckets().getFirst().p50DurationMs());
+
+        List<ApiCallPair> single = List.of(call("A/x", DAY_14.withHour(10), 42));
+        assertEquals(42, TimeProfileCalculator.compute(single, 60, null, null).buckets().getFirst().p50DurationMs());
+    }
+
+    @Test
     void p95UsesTheSameRankAsPerformanceInsights() {
         List<ApiCallPair> calls = new ArrayList<>();
         for (int i = 1; i <= 100; i++) calls.add(call("A/x", DAY_14.withHour(10), i));

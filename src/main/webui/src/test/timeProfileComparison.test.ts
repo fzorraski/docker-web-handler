@@ -13,7 +13,7 @@ function bucket(minuteOfDay: number, slices: Slices, p95 = 0): TimeProfileBucket
     minuteOfDay,
     calls: endpoints.reduce((s, e) => s + e.calls, 0),
     totalDurationMs: endpoints.reduce((s, e) => s + e.totalDurationMs, 0),
-    p95DurationMs: p95, maxDurationMs: p95, slowCalls: 0, endpoints,
+    p50DurationMs: p95, p95DurationMs: p95, maxDurationMs: p95, slowCalls: 0, endpoints,
   }
 }
 

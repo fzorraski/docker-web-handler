@@ -1147,7 +1147,8 @@ export function getReportUrl(id: string, type: 'compact' | 'complete'): string {
 
 /** `source` "screens" exports the screen metrics in the same shape: each endpoint is then a screen. */
 export function getStatsExportUrl(id: string, source: InsightsSource = 'api'): string {
-  return `${API}/${id}/api-stats/export${source === 'screens' ? '?source=screens' : ''}`
+  // encoded: the id can come from the address bar, and must stay one path segment
+  return `${API}/${encodeURIComponent(id)}/api-stats/export${source === 'screens' ? '?source=screens' : ''}`
 }
 
 export interface StatsExport {
@@ -1180,6 +1181,7 @@ export interface TimeProfileBucket {
   minuteOfDay: number
   calls: number
   totalDurationMs: number
+  p50DurationMs: number
   p95DurationMs: number
   maxDurationMs: number
   slowCalls: number
@@ -1200,7 +1202,7 @@ export async function getTimeProfile(
   if (source === 'screens') q.set('source', source)
   if (window?.from) q.set('from', window.from)
   if (window?.to) q.set('to', window.to)
-  const res = await fetchWithAuth(`${API}/${id}/time-profile?${q}`)
+  const res = await fetchWithAuth(`${API}/${encodeURIComponent(id)}/time-profile?${q}`)
   return handleResponse(res)
 }
 

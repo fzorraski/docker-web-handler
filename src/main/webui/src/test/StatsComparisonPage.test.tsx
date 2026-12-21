@@ -3,6 +3,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ThemeProvider, createTheme } from '@mui/material'
 import type { ReactNode } from 'react'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, opts?: Record<string, unknown>) => {
@@ -18,7 +19,7 @@ vi.mock('recharts', () => {
   const Nothing = () => null
   return {
     ResponsiveContainer: Box, BarChart: Box, LineChart: Box,
-    Bar: Nothing, Line: Nothing, ReferenceArea: Nothing, XAxis: Nothing, YAxis: Nothing, CartesianGrid: Nothing, Tooltip: Nothing, Legend: Nothing,
+    Bar: Nothing, Line: Nothing, ReferenceArea: Nothing, ReferenceLine: Nothing, XAxis: Nothing, YAxis: Nothing, CartesianGrid: Nothing, Tooltip: Nothing, Legend: Nothing,
   }
 })
 
@@ -47,7 +48,7 @@ const bucket = (minuteOfDay: number, slices: Record<string, [number, number]>) =
   const endpoints = Object.entries(slices).map(([endpoint, [calls, totalDurationMs]]) =>
     ({ endpoint, calls, totalDurationMs, slowCalls: 0 }))
   return {
-    minuteOfDay, endpoints, p95DurationMs: 0, maxDurationMs: 0, slowCalls: 0,
+    minuteOfDay, endpoints, p50DurationMs: 0, p95DurationMs: 0, maxDurationMs: 0, slowCalls: 0,
     calls: endpoints.reduce((s, e) => s + e.calls, 0),
     totalDurationMs: endpoints.reduce((s, e) => s + e.totalDurationMs, 0),
   }
@@ -64,8 +65,12 @@ const profile = (id: string, bucketMinutes: number, day?: string) => ({
     : [bucket(780, { 'Order/verify': [60, 12000], 'Stock/list': [40, 8000] }), bucket(840, { 'Stock/list': [50, 5000] })],
 })
 
-function renderPage() {
-  render(<ThemeProvider theme={createTheme()}><StatsComparisonPage /></ThemeProvider>)
+/** The address the page is at, as a reload or a copied link would see it. */
+const address = { search: '' }
+function Address() { address.search = useLocation().search; return null }
+
+function renderPage(url = '/compare') {
+  render(<MemoryRouter initialEntries={[url]}><ThemeProvider theme={createTheme()}><StatsComparisonPage /><Address /></ThemeProvider></MemoryRouter>)
 }
 
 /** The data table; endpoint names also appear in the findings panel above it. */
@@ -335,6 +340,107 @@ describe('StatsComparisonPage time tabs', () => {
     await user.hover(await screen.findByRole('button', { name: 'mixHelpTitle' }))
     expect(await screen.findByText('mixHelpTop(12)')).toBeInTheDocument()
     expect(screen.getByText('mixHelpCaution')).toBeInTheDocument()
+  })
+
+  it('switches the ranking chart to the differences in the number of calls, with its own explanation', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await loadBothSides(user)
+    await user.click(screen.getByRole('tab', { name: 'tabUsageMix' }))
+
+    // one ranking at a time: the share chart until the other is asked for
+    expect(await screen.findByText('mixChart')).toBeInTheDocument()
+    expect(screen.queryByText('deltaChart')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'rankCalls' }))
+
+    expect(await screen.findByText('deltaChart')).toBeInTheDocument()
+    expect(screen.queryByText('mixChart')).not.toBeInTheDocument()
+    await user.hover(screen.getByRole('button', { name: 'deltaHelpTitle' }))
+    expect(await screen.findByText('deltaHelpTop(12)')).toBeInTheDocument()
+  })
+
+  it('loads both sides named in the link from the Log Analyzer', async () => {
+    renderPage('/compare?a=day15&b=day14')
+
+    await screen.findByRole('tab', { name: 'tabTimeline' })
+    expect(fetchWithAuth).toHaveBeenCalledWith('/export/day15')
+    expect(fetchWithAuth).toHaveBeenCalledWith('/export/day14')
+    // a is side A: its card comes first
+    const text = document.body.textContent ?? ''
+    expect(text.indexOf('Day 15')).toBeLessThan(text.indexOf('Day 14'))
+  })
+
+  it('explains itself when no log has been analyzed, and points to the analyzer', async () => {
+    service.listAnalyses.mockResolvedValue([])
+    renderPage()
+
+    expect(await screen.findByText('noAnalysesTitle')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'goToAnalyzer' })).toHaveAttribute('href', '/logs')
+    expect(screen.getAllByText('importFileHelp')).toHaveLength(2)
+  })
+
+  it('does not claim there are no analyses when there are', async () => {
+    renderPage()
+
+    await screen.findAllByText('Day 14')
+    expect(screen.queryByText('noAnalysesTitle')).not.toBeInTheDocument()
+  })
+
+  it('swaps the two sides', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await loadBothSides(user)
+    const before = document.body.textContent ?? ''
+    expect(before.indexOf('Day 14')).toBeLessThan(before.indexOf('Day 15'))
+
+    await user.click(screen.getByRole('button', { name: 'swapSides' }))
+
+    const after = document.body.textContent ?? ''
+    expect(after.indexOf('Day 15')).toBeLessThan(after.indexOf('Day 14'))
+  })
+
+  it('keeps the address in step with the two sides, so a reload shows the same comparison', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await loadBothSides(user)
+    await waitFor(() => expect(address.search).toBe('?a=day14&b=day15'))
+
+    await user.click(screen.getByRole('button', { name: 'swapSides' }))
+    await waitFor(() => expect(address.search).toBe('?a=day15&b=day14'))
+    // exchanging the sides is not a reason to load either of them again
+    expect(fetchWithAuth).toHaveBeenCalledTimes(2)
+
+    await user.click(screen.getAllByText('changeFile')[0])
+    await waitFor(() => expect(address.search).toBe('?b=day14'))
+  })
+
+  it('requests nothing for an address that does not carry an analysis id', async () => {
+    renderPage('/compare?a=..%2F..%2Fcontainers%2Fabc%3Fx%3D&b=day15')
+
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/export/day15'))
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops from the address an analysis that no longer loads', async () => {
+    fetchWithAuth.mockResolvedValueOnce({ ok: false, json: () => Promise.resolve({ error: 'gone' }) })
+    renderPage('/compare?a=deleted')
+
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('loadAnalysisFailed', 'error'))
+    await waitFor(() => expect(address.search).toBe(''))
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a list of analyses that could not be read, and tries again on request', async () => {
+    service.listAnalyses.mockRejectedValueOnce(new Error('down'))
+    const user = userEvent.setup()
+    renderPage()
+
+    expect(await screen.findByText('analysesFailed')).toBeInTheDocument()
+    expect(screen.queryByText('noAnalysesTitle')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'containers.loadFailedRetry' }))
+    expect((await screen.findAllByText('Day 14')).length).toBeGreaterThan(0)
+    expect(screen.queryByText('analysesFailed')).not.toBeInTheDocument()
   })
 
   it('says so when a source cannot be loaded', async () => {
