@@ -41,11 +41,14 @@ const es: typeof en = {
     images: 'Imágenes',
     database: 'Base de Datos',
     schedules: 'Programaciones',
+    logsGroup: 'Logs',
     logs: 'Analizador de Logs',
+    compare: 'Comparar Logs',
     admin: 'Admin',
     darkMode: 'Modo oscuro',
     lightMode: 'Modo claro',
     language: 'Idioma',
+    settings: 'Configuración',
   },
 
   footer: {

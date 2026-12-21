@@ -39,11 +39,14 @@ const en = {
     images: 'Images',
     database: 'Database',
     schedules: 'Schedules',
+    logsGroup: 'Logs',
     logs: 'Log Analyzer',
+    compare: 'Compare Logs',
     admin: 'Admin',
     darkMode: 'Dark mode',
     lightMode: 'Light mode',
     language: 'Language',
+    settings: 'Settings',
   },
 
   footer: {

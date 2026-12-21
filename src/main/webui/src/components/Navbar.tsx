@@ -4,11 +4,11 @@
 import { useState, useEffect } from 'react'
 import {
   AppBar, Toolbar, Typography, Button, Box, IconButton, Tooltip,
-  Drawer, List, ListItem, ListItemButton, ListItemText, ListItemIcon, Divider,
+  Drawer, List, ListItem, ListItemButton, ListItemText, ListItemIcon, ListSubheader, Divider,
   Menu, MenuItem, Chip, useMediaQuery, useTheme,
 } from '@mui/material'
 import { Link, useLocation } from 'react-router-dom'
-import { DarkMode, LightMode, Logout, Menu as MenuIcon, AccountCircle, Password } from '@mui/icons-material'
+import { ArrowDropDown, DarkMode, Language, LightMode, Logout, Menu as MenuIcon, AccountCircle, Password, Settings } from '@mui/icons-material'
 import { useTranslation } from 'react-i18next'
 import { isDumpEnabled } from '../services/dumpService'
 import { isSchedulingEnabled } from '../services/scheduleService'
@@ -16,16 +16,19 @@ import { isLogAnalyzerEnabled } from '../services/logAnalyzerService'
 import { useThemeMode } from './ThemeModeProvider'
 import { useAuth } from './AuthProvider'
 import { P } from '../utils/permissions'
-import LanguageSwitcher from './LanguageSwitcher'
+import { LANGUAGES } from './LanguageSwitcher'
 import FavoritesQuickAccess from './FavoritesQuickAccess'
 import ChangePasswordDialog from './ChangePasswordDialog'
 import TenantChip from './TenantChip'
+
+/** A plain link, or a group that opens a menu of links. */
+interface NavItem { label: string; path: string; children?: { label: string; path: string }[] }
 
 export default function Navbar() {
   const location = useLocation()
   const { mode, toggleMode } = useThemeMode()
   const { authEnabled, rbacEnabled, currentUser, logout, hasPermission } = useAuth()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [dumpEnabled, setDumpEnabled] = useState(false)
   const [schedulingEnabled, setSchedulingEnabled] = useState(false)
   const [logAnalyzerEnabled, setLogAnalyzerEnabled] = useState(false)
@@ -49,12 +52,19 @@ export default function Navbar() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const navItems = [
+  // the compare page reads the analyses, so it needs LOGS_VIEW as well as its own permission
+  const logItems = logAnalyzerEnabled && hasPermission(P.LOGS_VIEW) ? [
+    { label: t('navbar.logs'), path: '/logs' },
+    ...(hasPermission(P.LOGS_COMPARE) ? [{ label: t('navbar.compare'), path: '/compare' }] : []),
+  ] : []
+
+  const navItems: NavItem[] = [
     ...(hasPermission(P.CONTAINERS_VIEW) ? [{ label: t('navbar.containers'), path: '/' }] : []),
     ...(hasPermission(P.IMAGES_VIEW) ? [{ label: t('navbar.images'), path: '/images' }] : []),
     ...(dumpEnabled && hasPermission(P.DATABASE_VIEW) ? [{ label: t('navbar.database'), path: '/database' }] : []),
     ...(schedulingEnabled && hasPermission(P.SCHEDULES_VIEW) ? [{ label: t('navbar.schedules'), path: '/schedules' }] : []),
-    ...(logAnalyzerEnabled && hasPermission(P.LOGS_VIEW) ? [{ label: t('navbar.logs'), path: '/logs' }] : []),
+    // one entry for everything about logs; a single page needs no menu around it
+    ...(logItems.length > 1 ? [{ label: t('navbar.logsGroup'), path: logItems[0].path, children: logItems }] : logItems),
     ...(rbacEnabled && hasPermission(P.USERS_MANAGE) ? [{ label: t('navbar.admin'), path: '/admin' }] : []),
   ]
 
@@ -67,6 +77,30 @@ export default function Navbar() {
   }
 
   const isActive = (path: string) => location.pathname === path
+  // Only RBAC has an account (name, roles, own password); the menu is then headed by it.
+  const hasAccount = authEnabled && rbacEnabled
+  const settingsTitle = hasAccount ? (currentUser?.username ?? t('account.title')) : t('navbar.settings')
+  const isItemActive = (item: NavItem) => item.children ? item.children.some(c => isActive(c.path)) : isActive(item.path)
+  // The open group menu and the button it hangs from.
+  const [groupMenu, setGroupMenu] = useState<{ anchor: HTMLElement; item: NavItem } | null>(null)
+
+  const navButtonSx = (active: boolean) => ({
+    color: active
+      ? 'primary.main'
+      : isDark ? 'rgba(255,255,255,0.55)' : 'text.secondary',
+    fontWeight: 600,
+    fontSize: '0.85rem',
+    borderRadius: '8px',
+    px: 2,
+    py: 0.75,
+    ...(active && {
+      bgcolor: isDark ? 'rgba(255,109,0,0.12)' : 'rgba(230,81,0,0.08)',
+    }),
+    '&:hover': {
+      color: 'primary.main',
+      bgcolor: isDark ? 'rgba(255,109,0,0.07)' : 'rgba(230,81,0,0.05)',
+    },
+  })
 
   return (
     <>
@@ -121,29 +155,19 @@ export default function Navbar() {
 
           {/* Desktop nav */}
           <Box sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center', gap: 0.5 }}>
-            {navItems.map((item) => (
+            {navItems.map((item) => item.children ? (
               <Button
                 key={item.path}
-                component={Link}
-                to={item.path}
-                sx={{
-                  color: isActive(item.path)
-                    ? 'primary.main'
-                    : isDark ? 'rgba(255,255,255,0.55)' : 'text.secondary',
-                  fontWeight: 600,
-                  fontSize: '0.85rem',
-                  borderRadius: '8px',
-                  px: 2,
-                  py: 0.75,
-                  ...(isActive(item.path) && {
-                    bgcolor: isDark ? 'rgba(255,109,0,0.12)' : 'rgba(230,81,0,0.08)',
-                  }),
-                  '&:hover': {
-                    color: 'primary.main',
-                    bgcolor: isDark ? 'rgba(255,109,0,0.07)' : 'rgba(230,81,0,0.05)',
-                  },
-                }}
+                aria-haspopup="menu"
+                aria-expanded={groupMenu?.item.path === item.path}
+                endIcon={<ArrowDropDown sx={{ ml: -0.75 }} />}
+                onClick={(e) => setGroupMenu({ anchor: e.currentTarget, item })}
+                sx={navButtonSx(isItemActive(item))}
               >
+                {item.label}
+              </Button>
+            ) : (
+              <Button key={item.path} component={Link} to={item.path} sx={navButtonSx(isActive(item.path))}>
                 {item.label}
               </Button>
             ))}
@@ -157,34 +181,19 @@ export default function Navbar() {
                 }}
               />
             )}
-            <LanguageSwitcher />
-            <Tooltip title={mode === 'light' ? t('navbar.darkMode') : t('navbar.lightMode')} arrow>
+            <Tooltip title={settingsTitle} arrow>
               <IconButton
-                onClick={toggleMode}
+                aria-label={settingsTitle}
+                onClick={(e) => setAccountAnchor(e.currentTarget)}
                 sx={{
-                  ml: 1,
+                  ml: 0.5,
                   color: isDark ? 'rgba(255,255,255,0.55)' : 'text.secondary',
-                  transition: 'transform 0.3s ease, color 0.2s ease',
-                  '&:hover': { transform: 'rotate(30deg)', color: 'primary.main' },
+                  '&:hover': { color: 'primary.main' },
                 }}
               >
-                {mode === 'light' ? <DarkMode /> : <LightMode />}
+                {hasAccount ? <AccountCircle /> : <Settings />}
               </IconButton>
             </Tooltip>
-            {authEnabled && rbacEnabled && (
-              <Tooltip title={currentUser?.username ?? t('account.title')} arrow>
-                <IconButton
-                  onClick={(e) => setAccountAnchor(e.currentTarget)}
-                  sx={{
-                    ml: 0.5,
-                    color: isDark ? 'rgba(255,255,255,0.55)' : 'text.secondary',
-                    '&:hover': { color: 'primary.main' },
-                  }}
-                >
-                  <AccountCircle />
-                </IconButton>
-              </Tooltip>
-            )}
             {authEnabled && !rbacEnabled && (
               <Tooltip title={t('login.logout')} arrow>
                 <IconButton
@@ -218,7 +227,15 @@ export default function Navbar() {
       >
         <Box sx={{ width: 250 }} role="presentation">
           <List>
-            {navItems.map((item) => (
+            {navItems.flatMap((item) => item.children
+              ? [{ heading: item.label, path: `group:${item.path}`, label: '', indent: false },
+                ...item.children.map(c => ({ ...c, heading: null, indent: true }))]
+              : [{ ...item, heading: null, indent: false }]
+            ).map((item) => item.heading ? (
+              <ListSubheader key={item.path} disableSticky sx={{ bgcolor: 'transparent', lineHeight: '32px', mt: 0.5 }}>
+                {item.heading}
+              </ListSubheader>
+            ) : (
               <ListItem key={item.path} disablePadding>
                 <ListItemButton
                   component={Link}
@@ -226,6 +243,7 @@ export default function Navbar() {
                   selected={isActive(item.path)}
                   onClick={handleDrawerClose}
                   sx={{
+                    ...(item.indent && { pl: 4 }),
                     ...(isActive(item.path) && {
                       bgcolor: isDark ? 'rgba(255,109,0,0.12)' : 'rgba(230,81,0,0.08)',
                       borderRight: '3px solid',
@@ -249,26 +267,12 @@ export default function Navbar() {
           </List>
           <Divider sx={{ borderColor: isDark ? 'rgba(255,255,255,0.06)' : undefined }} />
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 2, py: 1 }}>
-            <LanguageSwitcher />
             {hasPermission(P.CONTAINERS_VIEW) && <FavoritesQuickAccess onNavigate={() => setDrawerOpen(false)} />}
-            <Tooltip title={mode === 'light' ? t('navbar.darkMode') : t('navbar.lightMode')} arrow>
-              <IconButton
-                onClick={toggleMode}
-                sx={{
-                  transition: 'transform 0.3s ease',
-                  '&:hover': { transform: 'rotate(30deg)' },
-                }}
-              >
-                {mode === 'light' ? <DarkMode /> : <LightMode />}
+            <Tooltip title={settingsTitle} arrow>
+              <IconButton aria-label={settingsTitle} onClick={(e) => setAccountAnchor(e.currentTarget)} sx={{ '&:hover': { color: 'primary.main' } }}>
+                {hasAccount ? <AccountCircle /> : <Settings />}
               </IconButton>
             </Tooltip>
-            {authEnabled && rbacEnabled && (
-              <Tooltip title={currentUser?.username ?? t('account.title')} arrow>
-                <IconButton onClick={(e) => setAccountAnchor(e.currentTarget)} sx={{ '&:hover': { color: 'primary.main' } }}>
-                  <AccountCircle />
-                </IconButton>
-              </Tooltip>
-            )}
             {authEnabled && !rbacEnabled && (
               <Tooltip title={t('login.logout')} arrow>
                 <IconButton onClick={logout} sx={{ '&:hover': { color: 'error.main' } }}>
@@ -280,37 +284,76 @@ export default function Navbar() {
         </Box>
       </Drawer>
 
-      {/* Account menu (RBAC mode) */}
+      {/* Pages of a group (desktop) */}
+      <Menu
+        anchorEl={groupMenu?.anchor}
+        open={Boolean(groupMenu)}
+        onClose={() => setGroupMenu(null)}
+        slotProps={{ paper: { sx: { minWidth: 180, mt: 0.5 } } }}
+      >
+        {groupMenu?.item.children?.map((child) => (
+          <MenuItem key={child.path} component={Link} to={child.path} selected={isActive(child.path)}
+            onClick={() => setGroupMenu(null)}
+            sx={{ fontWeight: 600, fontSize: '0.85rem', ...(isActive(child.path) && { color: 'primary.main' }) }}>
+            {child.label}
+          </MenuItem>
+        ))}
+      </Menu>
+
+      {/* Settings menu: language and theme for everybody, the account on top of them in RBAC mode */}
       <Menu
         anchorEl={accountAnchor}
         open={Boolean(accountAnchor)}
         onClose={() => setAccountAnchor(null)}
-        slotProps={{ paper: { sx: { minWidth: 200 } } }}
+        slotProps={{ paper: { sx: { minWidth: 240 } } }}
       >
-        <Box sx={{ px: 2, py: 1 }}>
-          <Typography variant="body2" sx={{ fontWeight: 600, fontFamily: "'JetBrains Mono', monospace" }}>
-            {currentUser?.username}
-          </Typography>
-          {currentUser && currentUser.roleNames.length > 0 && (
-            <Typography variant="caption" color="text.secondary">{currentUser.roleNames.join(', ')}</Typography>
-          )}
-          {currentUser && currentUser.tenants.length > 0 && (
-            <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mt: 0.75 }}>
-              {currentUser.tenants.map((tn) => (
-                <TenantChip key={tn.id} tenant={tn} fallbackLabel={tn.name} sx={{ height: 20, fontSize: '0.7rem' }} />
-              ))}
-            </Box>
-          )}
-        </Box>
+        {hasAccount && (
+          <Box sx={{ px: 2, py: 1 }}>
+            <Typography variant="body2" sx={{ fontWeight: 600, fontFamily: "'JetBrains Mono', monospace" }}>
+              {currentUser?.username}
+            </Typography>
+            {currentUser && currentUser.roleNames.length > 0 && (
+              <Typography variant="caption" color="text.secondary">{currentUser.roleNames.join(', ')}</Typography>
+            )}
+            {currentUser && currentUser.tenants.length > 0 && (
+              <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mt: 0.75 }}>
+                {currentUser.tenants.map((tn) => (
+                  <TenantChip key={tn.id} tenant={tn} fallbackLabel={tn.name} sx={{ height: 20, fontSize: '0.7rem' }} />
+                ))}
+              </Box>
+            )}
+          </Box>
+        )}
+        {hasAccount && <Divider />}
+        {/* Menu items, so the arrow keys reach them; the menu stays open, like for the theme. */}
+        <ListSubheader disableSticky sx={{ bgcolor: 'transparent', lineHeight: '28px', display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Language sx={{ fontSize: 16 }} /> {t('navbar.language')}
+        </ListSubheader>
+        {LANGUAGES.map((lang) => (
+          <MenuItem key={lang.code} dense role="menuitemradio" aria-checked={i18n.resolvedLanguage === lang.code}
+            selected={i18n.resolvedLanguage === lang.code} onClick={() => { void i18n.changeLanguage(lang.code) }}>
+            <ListItemText inset>{lang.flag} {lang.label}</ListItemText>
+          </MenuItem>
+        ))}
         <Divider />
-        <MenuItem onClick={() => { setAccountAnchor(null); setChangePwOpen(true) }}>
-          <ListItemIcon><Password fontSize="small" /></ListItemIcon>
-          <ListItemText>{t('account.changePassword')}</ListItemText>
+        {/* Stays open: the change is seen at once and can be undone with the same click. */}
+        <MenuItem onClick={toggleMode}>
+          <ListItemIcon>{mode === 'light' ? <DarkMode fontSize="small" /> : <LightMode fontSize="small" />}</ListItemIcon>
+          <ListItemText>{mode === 'light' ? t('navbar.darkMode') : t('navbar.lightMode')}</ListItemText>
         </MenuItem>
-        <MenuItem onClick={() => { setAccountAnchor(null); logout() }}>
-          <ListItemIcon><Logout fontSize="small" color="error" /></ListItemIcon>
-          <ListItemText>{t('login.logout')}</ListItemText>
-        </MenuItem>
+        {hasAccount && <Divider />}
+        {hasAccount && (
+          <MenuItem onClick={() => { setAccountAnchor(null); setChangePwOpen(true) }}>
+            <ListItemIcon><Password fontSize="small" /></ListItemIcon>
+            <ListItemText>{t('account.changePassword')}</ListItemText>
+          </MenuItem>
+        )}
+        {hasAccount && (
+          <MenuItem onClick={() => { setAccountAnchor(null); logout() }}>
+            <ListItemIcon><Logout fontSize="small" color="error" /></ListItemIcon>
+            <ListItemText>{t('login.logout')}</ListItemText>
+          </MenuItem>
+        )}
       </Menu>
 
       <ChangePasswordDialog open={changePwOpen} onClose={() => setChangePwOpen(false)} />

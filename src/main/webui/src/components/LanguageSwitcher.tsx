@@ -3,7 +3,7 @@ import { IconButton, Menu, MenuItem, ListItemText, Tooltip } from '@mui/material
 import { Language } from '@mui/icons-material'
 import { useTranslation } from 'react-i18next'
 
-const LANGUAGES = [
+export const LANGUAGES = [
   { code: 'en', flag: '\u{1F1FA}\u{1F1F8}', label: 'English' },
   { code: 'pt-BR', flag: '\u{1F1E7}\u{1F1F7}', label: 'Portugues' },
   { code: 'es', flag: '\u{1F1EA}\u{1F1F8}', label: 'Espanol' },

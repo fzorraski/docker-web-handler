@@ -41,11 +41,14 @@ const ptBR: typeof en = {
     images: 'Imagens',
     database: 'Banco de Dados',
     schedules: 'Agendamentos',
+    logsGroup: 'Logs',
     logs: 'Analisador de Logs',
+    compare: 'Comparar Logs',
     admin: 'Admin',
     darkMode: 'Modo escuro',
     lightMode: 'Modo claro',
     language: 'Idioma',
+    settings: 'Configurações',
   },
 
   footer: {
