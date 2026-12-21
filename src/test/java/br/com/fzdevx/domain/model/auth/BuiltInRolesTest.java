@@ -76,4 +76,11 @@ class BuiltInRolesTest {
         assertFalse(BuiltInRoles.operator().hasPermission(Permission.SYSTEM_CONFIG));
         assertFalse(BuiltInRoles.viewer().hasPermission(Permission.SYSTEM_CONFIG));
     }
+
+    @Test
+    void logsCompare_isForEveryBuiltInRole() {
+        for (Role role : BuiltInRoles.all()) {
+            assertTrue(role.hasPermission(Permission.LOGS_COMPARE), role.getName());
+        }
+    }
 }

@@ -109,6 +109,9 @@ public class RbacBootstrap {
      * the admin UI.
      */
     private void upsertBuiltInRoles() {
+        // before the re-seed, which erases the sign that it is due: a start that
+        // fails halfway then repeats it (it only adds what is missing)
+        carryOverSplitPermissions(newlySplitPermissions());
         for (Role role : BuiltInRoles.all()) {
             Optional<Role> stored = roleRepository.findById(role.getId());
             if (stored.isPresent() && stored.get().isCustomized()) {
@@ -118,6 +121,57 @@ public class RbacBootstrap {
             roleRepository.save(role);
         }
         Log.debug("Built-in RBAC roles upserted.");
+    }
+
+    /**
+     * Permissions that used to be part of another one. What they guard was
+     * reachable with the older permission alone, so on the first start that
+     * knows the new one every stored role holding the older one receives it:
+     * nobody loses a page by upgrading. Key = new permission, value = the one
+     * it was split from.
+     */
+    static final Map<Permission, Permission> SPLIT_FROM = Map.of(
+            Permission.LOGS_COMPARE, Permission.LOGS_VIEW);
+
+    /**
+     * The split permissions this start is the first to know. No marker is
+     * stored for it: an untouched built-in role that should hold the permission
+     * and does not yet is the sign, and the re-seed right after makes it hold
+     * it, so the carry-over runs once. A permission an admin later takes away
+     * from a role is therefore not handed back at the next restart. When every
+     * built-in role was customized nothing gives the sign and nothing is
+     * carried over: the admin grants the permission by hand. Going back to a
+     * release without the permission and upgrading again brings the sign back,
+     * and with it the carry-over.
+     */
+    private Set<Permission> newlySplitPermissions() {
+        Set<Permission> introduced = EnumSet.noneOf(Permission.class);
+        for (Role role : BuiltInRoles.all()) {
+            Optional<Role> stored = roleRepository.findById(role.getId());
+            if (stored.isEmpty() || stored.get().isCustomized()) {
+                continue;
+            }
+            for (Permission permission : SPLIT_FROM.keySet()) {
+                if (role.hasPermission(permission) && !stored.get().hasPermission(permission)) {
+                    introduced.add(permission);
+                }
+            }
+        }
+        return introduced;
+    }
+
+    /** Custom roles and edited built-in roles: the re-seed never touches them. */
+    private void carryOverSplitPermissions(Set<Permission> introduced) {
+        for (Permission permission : introduced) {
+            Permission source = SPLIT_FROM.get(permission);
+            for (Role role : roleRepository.findAll()) {
+                if (role.hasPermission(source) && !role.hasPermission(permission)) {
+                    roleRepository.update(role.getId(), stored -> stored.getPermissions().add(permission));
+                    Log.infof("Role '%s' holds %s and received the new permission %s.",
+                            role.getName(), source, permission);
+                }
+            }
+        }
     }
 
     private void seedInitialAdmin() {

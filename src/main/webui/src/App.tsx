@@ -95,7 +95,7 @@ export default function App() {
               <Route path="/database" element={<RequirePermission permission={P.DATABASE_VIEW}><DatabasePage /></RequirePermission>} />
               <Route path="/schedules" element={<RequirePermission permission={P.SCHEDULES_VIEW}><SchedulesPage /></RequirePermission>} />
               <Route path="/logs" element={<RequirePermission permission={P.LOGS_VIEW}><LogAnalyzerPage /></RequirePermission>} />
-              <Route path="/compare" element={<RequirePermission permission={P.LOGS_VIEW}><StatsComparisonPage /></RequirePermission>} />
+              <Route path="/compare" element={<RequirePermission permission={P.LOGS_VIEW}><RequirePermission permission={P.LOGS_COMPARE}><StatsComparisonPage /></RequirePermission></RequirePermission>} />
               <Route path="/admin" element={<RequirePermission permission={P.USERS_MANAGE}><AdminPage /></RequirePermission>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

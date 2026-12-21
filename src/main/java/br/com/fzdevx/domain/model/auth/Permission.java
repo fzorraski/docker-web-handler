@@ -20,6 +20,8 @@ public enum Permission {
     TERMINAL_ACCESS("TERMINAL"),
     LOGS_VIEW("LOGS"),
     LOGS_ANALYZE("LOGS"),
+    /** Open the page that compares two log analyses and download its report. */
+    LOGS_COMPARE("LOGS"),
     USERS_MANAGE("ADMINISTRATION"),
     /** See the "created by" field on containers, dumps, snapshots and databases. */
     AUDIT_VIEW("ADMINISTRATION"),

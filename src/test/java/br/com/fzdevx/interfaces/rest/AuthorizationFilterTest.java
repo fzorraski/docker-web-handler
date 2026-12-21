@@ -50,6 +50,9 @@ class AuthorizationFilterTest {
 
         @RequiresPermission({})
         public void anyAuthenticatedUserMethod() {}
+
+        @RequiresPermission(value = Permission.LOGS_VIEW, allOf = Permission.LOGS_COMPARE)
+        public void bothMethod() {}
     }
 
     static class UnannotatedResource {
@@ -189,6 +192,23 @@ class AuthorizationFilterTest {
         filter.filter(requestContext);
 
         verify(requestContext).abortWith(any());
+    }
+
+    @Test
+    void filter_allOf_needsEveryPermissionOnTopOfValue() throws Exception {
+        givenResource(AnnotatedResource.class, "bothMethod");
+
+        currentUser.set("u1", "alice", Set.of(Permission.LOGS_VIEW));
+        filter.filter(requestContext);
+        verify(requestContext, times(1)).abortWith(any());
+
+        currentUser.set("u1", "alice", Set.of(Permission.LOGS_COMPARE));
+        filter.filter(requestContext);
+        verify(requestContext, times(2)).abortWith(any());
+
+        currentUser.set("u1", "alice", Set.of(Permission.LOGS_VIEW, Permission.LOGS_COMPARE));
+        filter.filter(requestContext);
+        verify(requestContext, times(2)).abortWith(any());
     }
 
     @Test

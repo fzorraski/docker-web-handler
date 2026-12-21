@@ -121,4 +121,38 @@ class RbacBootstrapTest {
         assertFalse(viewer.hasPermission(Permission.CONTAINERS_VIEW), "customized role must not be re-seeded");
         assertTrue(viewer.isCustomized());
     }
+
+    @Test
+    void onStartup_firstStartWithASplitPermission_carriesItToRolesHoldingTheOlderOne() {
+        // the storage of the release before LOGS_COMPARE existed
+        roleRepository.save(new Role(BuiltInRoles.OPERATOR_ID, "OPERATOR", "old",
+                EnumSet.of(Permission.LOGS_VIEW), true));
+        Role edited = new Role(BuiltInRoles.VIEWER_ID, "VIEWER", "tuned", EnumSet.of(Permission.LOGS_VIEW), true);
+        edited.setCustomized(true);
+        roleRepository.save(edited);
+        Role reader = new Role("Reader", null, EnumSet.of(Permission.LOGS_VIEW));
+        roleRepository.save(reader);
+        Role other = new Role("Images only", null, EnumSet.of(Permission.IMAGES_VIEW));
+        roleRepository.save(other);
+
+        bootstrap.onStartup(null);
+
+        assertTrue(roleRepository.findById(reader.getId()).orElseThrow().hasPermission(Permission.LOGS_COMPARE),
+                "a custom role must keep the page it could open before");
+        Role viewer = roleRepository.findById(BuiltInRoles.VIEWER_ID).orElseThrow();
+        assertEquals(EnumSet.of(Permission.LOGS_VIEW, Permission.LOGS_COMPARE), viewer.getPermissions());
+        assertTrue(viewer.isCustomized());
+        assertFalse(roleRepository.findById(other.getId()).orElseThrow().hasPermission(Permission.LOGS_COMPARE));
+    }
+
+    @Test
+    void onStartup_doesNotHandBackASplitPermissionAnAdminTookAway() {
+        bootstrap.onStartup(null);
+        Role reader = new Role("Reader", null, EnumSet.of(Permission.LOGS_VIEW));
+        roleRepository.save(reader);
+
+        bootstrap.onStartup(null);
+
+        assertFalse(roleRepository.findById(reader.getId()).orElseThrow().hasPermission(Permission.LOGS_COMPARE));
+    }
 }

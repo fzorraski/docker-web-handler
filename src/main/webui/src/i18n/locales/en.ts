@@ -1387,6 +1387,7 @@ const en = {
     TERMINAL_ACCESS: 'Open container terminals and upload files',
     LOGS_VIEW: 'View container logs',
     LOGS_ANALYZE: 'Run log analysis',
+    LOGS_COMPARE: 'Compare two log analyses',
     USERS_MANAGE: 'Manage users and roles',
     AUDIT_VIEW: 'See who created resources',
     AUDIT_LOG_VIEW: 'Browse the audit log',

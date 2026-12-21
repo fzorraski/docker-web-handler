@@ -443,6 +443,8 @@ public class LogAnalyzerController {
      * {@code source=screens} profiles the web-client screen events instead of the API calls;
      * each "endpoint" of the profile is then a screen.
      */
+    // only the compare page reads it
+    @RequiresPermission(value = Permission.LOGS_VIEW, allOf = Permission.LOGS_COMPARE)
     @GET
     @Path("/{id}/time-profile")
     @Produces(MediaType.APPLICATION_JSON)
@@ -1280,6 +1282,7 @@ public class LogAnalyzerController {
 
     // ── Stats Comparison ─────────────────────────────────────────────────────
 
+    @RequiresPermission(value = Permission.LOGS_VIEW, allOf = Permission.LOGS_COMPARE)
     @POST
     @Path("/compare-stats")
     @Consumes(MediaType.APPLICATION_JSON)

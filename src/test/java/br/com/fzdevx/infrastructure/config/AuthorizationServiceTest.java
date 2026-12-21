@@ -52,7 +52,7 @@ class AuthorizationServiceTest {
         assertTrue(resolved.enabled());
         assertEquals(Set.of(Permission.CONTAINERS_VIEW, Permission.IMAGES_VIEW,
                 Permission.DATABASE_VIEW, Permission.SCHEDULES_VIEW,
-                Permission.LOGS_VIEW), resolved.permissions());
+                Permission.LOGS_VIEW, Permission.LOGS_COMPARE), resolved.permissions());
     }
 
     @Test

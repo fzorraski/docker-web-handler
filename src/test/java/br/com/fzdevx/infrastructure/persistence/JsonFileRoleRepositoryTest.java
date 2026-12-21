@@ -78,7 +78,7 @@ class JsonFileRoleRepositoryTest {
         assertFalse(BuiltInRoles.operator().hasPermission(Permission.SYSTEM_CONFIG));
         assertEquals(EnumSet.of(Permission.CONTAINERS_VIEW, Permission.IMAGES_VIEW,
                         Permission.DATABASE_VIEW, Permission.SCHEDULES_VIEW,
-                        Permission.LOGS_VIEW),
+                        Permission.LOGS_VIEW, Permission.LOGS_COMPARE),
                 BuiltInRoles.viewer().getPermissions());
     }
 }

@@ -1389,6 +1389,7 @@ const ptBR: typeof en = {
     TERMINAL_ACCESS: 'Abrir terminais de containers e enviar arquivos',
     LOGS_VIEW: 'Ver logs de containers',
     LOGS_ANALYZE: 'Executar análise de logs',
+    LOGS_COMPARE: 'Comparar duas análises de logs',
     USERS_MANAGE: 'Gerenciar usuários e papéis',
     AUDIT_VIEW: 'Ver quem criou os recursos',
     AUDIT_LOG_VIEW: 'Consultar o log de auditoria',

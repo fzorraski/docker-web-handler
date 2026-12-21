@@ -1389,6 +1389,7 @@ const es: typeof en = {
     TERMINAL_ACCESS: 'Abrir terminales de contenedores y subir archivos',
     LOGS_VIEW: 'Ver logs de contenedores',
     LOGS_ANALYZE: 'Ejecutar análisis de logs',
+    LOGS_COMPARE: 'Comparar dos análisis de logs',
     USERS_MANAGE: 'Gestionar usuarios y roles',
     AUDIT_VIEW: 'Ver quién creó los recursos',
     AUDIT_LOG_VIEW: 'Consultar el registro de auditoría',

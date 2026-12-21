@@ -74,13 +74,17 @@ public class AuthorizationFilter implements ContainerRequestFilter {
         }
 
         // empty = any authenticated user (the authentication filter already ran)
-        if (annotation.value().length == 0) {
+        if (annotation.value().length == 0 && annotation.allOf().length == 0) {
             return;
         }
 
-        boolean allowed = Arrays.stream(annotation.value()).anyMatch(currentUser::hasPermission);
+        boolean allowed = (annotation.value().length == 0
+                || Arrays.stream(annotation.value()).anyMatch(currentUser::hasPermission))
+                && Arrays.stream(annotation.allOf()).allMatch(currentUser::hasPermission);
         if (!allowed) {
-            String required = Arrays.stream(annotation.value()).map(Permission::name)
+            String required = java.util.stream.Stream.concat(
+                            Arrays.stream(annotation.value()), Arrays.stream(annotation.allOf()))
+                    .map(Permission::name)
                     .reduce((a, b) -> a + ", " + b).orElse("");
             Log.warnf("Access denied: user '%s' lacks permission [%s] for %s %s",
                     currentUser.getUsername(), required,
