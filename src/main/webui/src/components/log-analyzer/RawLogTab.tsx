@@ -14,6 +14,7 @@ import {
 } from '@mui/icons-material'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useTranslation } from 'react-i18next'
+import { aimAtRow } from './rawlog/aim'
 import { List, useDynamicRowHeight, useListRef, type RowComponentProps } from 'react-window'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { getLogTheme } from '../../utils/logColors'
@@ -413,6 +414,16 @@ export function RawLogTab({ analysisId, initialThread, initialLevel, levelCounts
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, loading, win.loadingMore])
 
+  const stopAimRef = useRef<(() => void) | null>(null)
+  const aimFrameRef = useRef<number | null>(null)
+  /** Stops the aiming under way, and the one about to start: two would pull the view apart. */
+  const cancelAim = useCallback(() => {
+    if (aimFrameRef.current != null) { cancelAnimationFrame(aimFrameRef.current); aimFrameRef.current = null }
+    stopAimRef.current?.()
+    stopAimRef.current = null
+  }, [])
+  useEffect(() => cancelAim, [cancelAim])
+
   // Scroll to target line after data loads (works for highlight, bookmark and find navigation)
   const activeScrollTarget = scrollTarget
   useEffect(() => {
@@ -429,17 +440,18 @@ export function RawLogTab({ analysisId, initialThread, initialLevel, levelCounts
     setScrollTarget(null)
     const align = scrollAlignRef.current
     scrollAlignRef.current = 'center' // reset to default
-    // looked up again at scroll time: more lines may have been loaded above in the meantime
-    const scroll = () => {
-      const at = rowsRef.current.findIndex(l => l.position === activeScrollTarget)
-      if (at >= 0) listRef.current?.scrollToRow({ index: at, align })
-    }
-    requestAnimationFrame(() => {
-      scroll()
-      // wrapped rows above the target are measured only once drawn, which moves it: aim again
-      if (wordWrap) setTimeout(scroll, 80)
-      onJumpComplete?.()
+    cancelAim()
+    aimFrameRef.current = requestAnimationFrame(() => {
+      aimFrameRef.current = null
+      // one scroll does not always land on a wrapped log: see aimAtRow
+      stopAimRef.current = aimAtRow({
+        indexOf: () => rowsRef.current.findIndex(l => l.position === activeScrollTarget),
+        visibleRange: () => visibleRangeRef.current,
+        scrollTo: index => listRef.current?.scrollToRow({ index, align }),
+      })
     })
+    // not in the frame: a cancelled aim must still let the same line be asked for again
+    onJumpComplete?.()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeScrollTarget, scrollGen, rows, wordWrap, loading])
 
@@ -1253,7 +1265,7 @@ export function RawLogTab({ analysisId, initialThread, initialLevel, levelCounts
       fontSize: '0.8rem',
       bgcolor: lt.logViewerBg,
     }}>
-      <Box onDoubleClick={handleLogDoubleClick}>
+      <Box onDoubleClick={handleLogDoubleClick} onWheel={cancelAim} onPointerDown={cancelAim} onKeyDown={cancelAim}>
         {lines.length === 0 && !loading && (
           <Box sx={{ p: 3, textAlign: 'center', color: lt.emptyText }}>
             {t('containers.logs.noResults')}
