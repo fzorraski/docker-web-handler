@@ -123,3 +123,24 @@ describe('Navbar settings menu', () => {
     expect(screen.queryByRole('menuitem', { name: 'login.logout' })).not.toBeInTheDocument()
   })
 })
+
+describe('Navbar command palette', () => {
+  beforeEach(() => {
+    settings.rbac = true
+    granted.permissions = new Set(['CONTAINERS_VIEW'])
+  })
+
+  it('offers the pages the user may open, with the groups opened up', async () => {
+    granted.permissions.add('LOGS_VIEW').add('LOGS_COMPARE')
+    const user = userEvent.setup()
+    show()
+    await screen.findByRole('button', { name: 'navbar.logsGroup' })
+
+    await user.keyboard('{Control>} {/Control}')
+    const options = (await screen.findAllByRole('option')).map(o => o.textContent)
+
+    expect(options).toEqual(expect.arrayContaining(['navbar.containers', 'navbar.logs', 'navbar.compare', 'account.changePassword', 'login.logout']))
+    expect(options).not.toContain('navbar.images')
+    expect(options).not.toContain('navbar.logsGroup')
+  })
+})

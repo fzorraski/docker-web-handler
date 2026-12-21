@@ -49,6 +49,12 @@ const ptBR: typeof en = {
     lightMode: 'Modo claro',
     language: 'Idioma',
     settings: 'Configurações',
+    palette: {
+      title: 'Ir para…',
+      placeholder: 'Buscar páginas e configurações',
+      pages: 'Páginas',
+      empty: 'Nada encontrado.',
+    },
   },
 
   footer: {

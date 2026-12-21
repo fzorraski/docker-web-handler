@@ -49,6 +49,12 @@ const es: typeof en = {
     lightMode: 'Modo claro',
     language: 'Idioma',
     settings: 'Configuración',
+    palette: {
+      title: 'Ir a…',
+      placeholder: 'Buscar páginas y configuración',
+      pages: 'Páginas',
+      empty: 'Sin coincidencias.',
+    },
   },
 
   footer: {

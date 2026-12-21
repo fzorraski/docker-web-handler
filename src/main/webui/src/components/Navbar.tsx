@@ -1,13 +1,13 @@
 // Navbar — dark surface with accent-pill active states and monospace brand mark.
 // Nav items: muted by default, accent color + subtle bg on active/hover.
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import {
   AppBar, Toolbar, Typography, Button, Box, IconButton, Tooltip,
   Drawer, List, ListItem, ListItemButton, ListItemText, ListItemIcon, ListSubheader, Divider,
   Menu, MenuItem, Chip, useMediaQuery, useTheme,
 } from '@mui/material'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowDropDown, DarkMode, Language, LightMode, Logout, Menu as MenuIcon, AccountCircle, Password, Settings } from '@mui/icons-material'
 import { useTranslation } from 'react-i18next'
 import { isDumpEnabled } from '../services/dumpService'
@@ -18,6 +18,8 @@ import { useAuth } from './AuthProvider'
 import { P } from '../utils/permissions'
 import { LANGUAGES } from './LanguageSwitcher'
 import FavoritesQuickAccess from './FavoritesQuickAccess'
+import CommandPalette from './CommandPalette'
+import type { PaletteCommand } from './CommandPalette'
 import ChangePasswordDialog from './ChangePasswordDialog'
 import TenantChip from './TenantChip'
 
@@ -26,6 +28,7 @@ interface NavItem { label: string; path: string; children?: { label: string; pat
 
 export default function Navbar() {
   const location = useLocation()
+  const navigate = useNavigate()
   const { mode, toggleMode } = useThemeMode()
   const { authEnabled, rbacEnabled, currentUser, logout, hasPermission } = useAuth()
   const { t, i18n } = useTranslation()
@@ -35,6 +38,9 @@ export default function Navbar() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [accountAnchor, setAccountAnchor] = useState<HTMLElement | null>(null)
   const [changePwOpen, setChangePwOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const openPalette = useCallback(() => setPaletteOpen(true), [])
+  const closePalette = useCallback(() => setPaletteOpen(false), [])
 
   const theme = useTheme()
   const isDark = theme.palette.mode === 'dark'
@@ -83,6 +89,20 @@ export default function Navbar() {
   const isItemActive = (item: NavItem) => item.children ? item.children.some(c => isActive(c.path)) : isActive(item.path)
   // The open group menu and the button it hangs from.
   const [groupMenu, setGroupMenu] = useState<{ anchor: HTMLElement; item: NavItem } | null>(null)
+
+  // What Ctrl+Space offers: every page of the bar (groups opened up) and the settings menu.
+  const paletteCommands: PaletteCommand[] = [
+    ...navItems.flatMap((item) => item.children ?? [item]).map((item) => ({
+      id: `page:${item.path}`, label: item.label, group: t('navbar.palette.pages'), run: () => navigate(item.path),
+    })),
+    ...LANGUAGES.map((lang) => ({
+      id: `language:${lang.code}`, label: `${t('navbar.language')}: ${lang.label}`, group: t('navbar.settings'),
+      run: () => { void i18n.changeLanguage(lang.code) },
+    })),
+    { id: 'theme', label: mode === 'light' ? t('navbar.darkMode') : t('navbar.lightMode'), group: t('navbar.settings'), run: toggleMode },
+    ...(hasAccount ? [{ id: 'change-password', label: t('account.changePassword'), group: t('navbar.settings'), run: () => setChangePwOpen(true) }] : []),
+    ...(authEnabled ? [{ id: 'logout', label: t('login.logout'), group: t('navbar.settings'), run: logout }] : []),
+  ]
 
   const navButtonSx = (active: boolean) => ({
     color: active
@@ -356,6 +376,7 @@ export default function Navbar() {
         )}
       </Menu>
 
+      <CommandPalette commands={paletteCommands} open={paletteOpen} onOpen={openPalette} onClose={closePalette} />
       <ChangePasswordDialog open={changePwOpen} onClose={() => setChangePwOpen(false)} />
     </>
   )

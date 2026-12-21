@@ -47,6 +47,12 @@ const en = {
     lightMode: 'Light mode',
     language: 'Language',
     settings: 'Settings',
+    palette: {
+      title: 'Go to…',
+      placeholder: 'Search pages and settings',
+      pages: 'Pages',
+      empty: 'Nothing matches.',
+    },
   },
 
   footer: {
