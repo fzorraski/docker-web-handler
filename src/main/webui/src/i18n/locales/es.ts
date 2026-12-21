@@ -1487,6 +1487,9 @@ const es: typeof en = {
       hiddenImages: 'Imágenes ocultas: sus contenedores e imágenes son invisibles en la interfaz, y también protegidos (separadas por comas; vacío = ninguna)',
       logAnalyzerEnabled: 'Analizador de logs habilitado',
       logAnalyzerWildflyRequestPerThread: 'Preset WildFly: una solicitud por hilo (una llamada sin Response pasa a huérfana cuando el endpoint empieza de nuevo en el hilo)',
+      logAnalyzerScreenMetricsMaxEvents: 'Analizador de logs: eventos de pantalla conservados por análisis (0 = sin límite; se aplica a los análisis nuevos)',
+      logAnalyzerHttpErrorsMaxEvents: 'Analizador de logs: solicitudes HTTP 500 conservadas por análisis (0 = sin límite; se aplica a los análisis nuevos)',
+      logAnalyzerContentionMaxEvents: 'Analizador de logs: incidentes de contención de transacciones conservados por análisis (0 = sin límite; se aplica a los análisis nuevos)',
       sessionTimeoutMinutes: 'Tiempo de expiración de sesión (minutos)',
       auditRetentionDays: 'Retención del log de auditoría (días, 0 = conservar siempre)',
     },
@@ -1858,7 +1861,7 @@ const es: typeof en = {
     },
     httpErrors: {
       description: 'Solicitudes que el servidor respondió con HTTP 500 porque una excepción escapó del handler (UT005023), con la causa raíz tomada del stack trace. Haga clic en una URL para filtrar la lista.',
-      truncated: 'El log tiene más errores HTTP 500 que el límite configurado; solo se listan los primeros.',
+      truncated: 'El log tiene más errores HTTP 500 que el límite definido en la configuración de administración; solo se listan los primeros.',
       url: 'URL',
       count: 'Errores',
       rootCause: 'Causa raíz',
@@ -1867,7 +1870,7 @@ const es: typeof en = {
     },
     contention: {
       description: 'Incidentes de contención de transacciones. Las líneas que escribe un mismo fallo (error de Hibernate, fallos de EJB en la cadena de llamadas, stack trace) cuentan como un único incidente, atribuido a los componentes EJB que fallaron.',
-      truncated: 'El log tiene más incidentes que el límite configurado; solo se listan los primeros.',
+      truncated: 'El log tiene más incidentes que el límite definido en la configuración de administración; solo se listan los primeros.',
       peak: 'Pico: {{count}} en {{minutes}} min a las {{time}}',
       timeline: 'Incidentes a lo largo del tiempo',
       byComponent: 'Por componente',
@@ -1893,7 +1896,7 @@ const es: typeof en = {
       payload: 'Payload',
     },
     screenMetrics: {
-      truncated: 'El log tiene más eventos de pantalla que el límite configurado (log.analyzer.screen-metrics.max-events). Solo se muestran los primeros; los números de abajo no cubren todo el archivo.',
+      truncated: 'El log tiene más eventos de pantalla que el límite definido en la configuración de administración. Solo se muestran los primeros; los números de abajo no cubren todo el archivo.',
       description: 'Eventos del cliente web (pantallas abiertas, búsquedas ejecutadas). Cada evento es una sola línea de log que ya trae sus tiempos, así que nada se empareja. Haz clic en una pantalla para ver sus eventos.',
       viewScreens: 'Por pantalla',
       viewGrids: 'Por grid',

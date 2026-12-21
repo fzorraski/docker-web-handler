@@ -5,6 +5,7 @@ import br.com.fzdevx.application.port.LogAnalysisPort;
 import br.com.fzdevx.domain.model.*;
 import br.com.fzdevx.domain.shared.EndpointStatsCalculator;
 import br.com.fzdevx.domain.shared.LogLineOrder;
+import br.com.fzdevx.infrastructure.config.RuntimeSettingsService;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -58,21 +59,14 @@ public class LogFileParser implements LogAnalysisPort {
     @ConfigProperty(name = "log.analyzer.screen-metrics.marker", defaultValue = ScreenMetricExtractor.DEFAULT_MARKER)
     String screenMetricMarker;
 
-    /** Events kept per analysis; they stay in the shared cache, like the custom field matches. */
+    /**
+     * Source of the limits on screen events, HTTP 500 requests and contention incidents kept per
+     * analysis (they stay in the shared cache): an admin can change them without a restart.
+     */
     @Inject
-    @ConfigProperty(name = "log.analyzer.screen-metrics.max-events", defaultValue = "15000")
-    int screenMetricMaxEvents;
+    RuntimeSettingsService runtimeSettings;
 
     private final ScreenMetricExtractor screenMetricExtractor = new ScreenMetricExtractor();
-
-    /** HTTP 500 requests and contention incidents kept per analysis; they stay in the shared cache. */
-    @Inject
-    @ConfigProperty(name = "log.analyzer.http-errors.max-events", defaultValue = "50000")
-    int httpErrorMaxEvents;
-
-    @Inject
-    @ConfigProperty(name = "log.analyzer.transaction-contention.max-events", defaultValue = "50000")
-    int contentionMaxEvents;
 
     private final HttpErrorExtractor httpErrorExtractor = new HttpErrorExtractor();
     private final TransactionContentionExtractor contentionExtractor = new TransactionContentionExtractor();
@@ -219,14 +213,16 @@ public class LogFileParser implements LogAnalysisPort {
 
         // Cheap (a prefix test per line), so it runs inline and before the stored lines are trimmed.
         ScreenMetricExtractor.Result screenMetrics =
-                screenMetricExtractor.extract(allLines, screenMetricMarker, screenMetricMaxEvents, cancelled);
+                screenMetricExtractor.extract(allLines, screenMetricMarker,
+                        runtimeSettings.getLogAnalyzerScreenMetricsMaxEvents(), cancelled);
 
         // Same here: one pass of substring tests each, and both need the stack trace lines that the
         // stored-lines trim may drop.
         HttpErrorExtractor.Result httpErrors =
-                httpErrorExtractor.extract(allLines, orphanRequests, apiCalls, httpErrorMaxEvents, cancelled);
+                httpErrorExtractor.extract(allLines, orphanRequests, apiCalls,
+                        runtimeSettings.getLogAnalyzerHttpErrorsMaxEvents(), cancelled);
         TransactionContentionExtractor.Result contention =
-                contentionExtractor.extract(allLines, contentionMaxEvents, cancelled);
+                contentionExtractor.extract(allLines, runtimeSettings.getLogAnalyzerContentionMaxEvents(), cancelled);
 
         Map<String, Integer> levelCounts = new LinkedHashMap<>();
         Set<String> threadSet = new LinkedHashSet<>();

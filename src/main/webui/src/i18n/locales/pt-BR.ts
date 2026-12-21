@@ -1487,6 +1487,9 @@ const ptBR: typeof en = {
       hiddenImages: 'Imagens ocultas: seus containers e imagens ficam invisíveis na interface, e também protegidos (separadas por vírgula; vazio = nenhuma)',
       logAnalyzerEnabled: 'Analisador de logs habilitado',
       logAnalyzerWildflyRequestPerThread: 'Preset WildFly: uma requisição por thread (chamada sem Response vira órfã quando o endpoint começa de novo na thread)',
+      logAnalyzerScreenMetricsMaxEvents: 'Analisador de logs: eventos de tela mantidos por análise (0 = sem limite; vale para novas análises)',
+      logAnalyzerHttpErrorsMaxEvents: 'Analisador de logs: requisições HTTP 500 mantidas por análise (0 = sem limite; vale para novas análises)',
+      logAnalyzerContentionMaxEvents: 'Analisador de logs: incidentes de contenção de transação mantidos por análise (0 = sem limite; vale para novas análises)',
       sessionTimeoutMinutes: 'Tempo de expiração da sessão (minutos)',
       auditRetentionDays: 'Retenção do log de auditoria (dias, 0 = manter para sempre)',
     },
@@ -1858,7 +1861,7 @@ const ptBR: typeof en = {
     },
     httpErrors: {
       description: 'Requisições que o servidor respondeu com HTTP 500 porque uma exceção escapou do handler (UT005023), com a causa raiz extraída do stack trace. Clique em uma URL para filtrar a lista.',
-      truncated: 'O log tem mais erros HTTP 500 que o limite configurado; apenas os primeiros são listados.',
+      truncated: 'O log tem mais erros HTTP 500 que o limite definido nas configurações de administração; apenas os primeiros são listados.',
       url: 'URL',
       count: 'Erros',
       rootCause: 'Causa raiz',
@@ -1867,7 +1870,7 @@ const ptBR: typeof en = {
     },
     contention: {
       description: 'Incidentes de contenção de transação. As linhas que uma mesma falha escreve (erro do Hibernate, falhas de EJB na cadeia de chamadas, stack trace) contam como um único incidente, atribuído aos componentes EJB que falharam.',
-      truncated: 'O log tem mais incidentes que o limite configurado; apenas os primeiros são listados.',
+      truncated: 'O log tem mais incidentes que o limite definido nas configurações de administração; apenas os primeiros são listados.',
       peak: 'Pico: {{count}} em {{minutes}} min às {{time}}',
       timeline: 'Incidentes ao longo do tempo',
       byComponent: 'Por componente',
@@ -1893,7 +1896,7 @@ const ptBR: typeof en = {
       payload: 'Payload',
     },
     screenMetrics: {
-      truncated: 'O log tem mais eventos de tela do que o limite configurado (log.analyzer.screen-metrics.max-events). Apenas os primeiros são exibidos; os números abaixo não cobrem o arquivo inteiro.',
+      truncated: 'O log tem mais eventos de tela do que o limite definido nas configurações de administração. Apenas os primeiros são exibidos; os números abaixo não cobrem o arquivo inteiro.',
       description: 'Eventos do cliente web (telas abertas, pesquisas executadas). Cada evento é uma única linha de log que já traz seus tempos, então nada é pareado. Clique em uma tela para ver seus eventos.',
       viewScreens: 'Por tela',
       viewGrids: 'Por grid',

@@ -115,7 +115,7 @@ Notes:
 - Lines with unreadable JSON (for example a truncated line) or without a `screen` are skipped.
 - Detection works with any preset, since it only looks at the parsed message (blanks before the marker are ignored). The marker is set by `log.analyzer.screen-metrics.marker` (default `WMS2_METRIC`).
 - The events also feed **System Health** and **Anomaly Detection** as the signals `SCREEN_LATENCY`, `SCREEN_COUNT` and `SCREEN_ERROR`, so a period of slow or failing screens can be read next to slow queries, GC pauses, pool exhaustion and API latency.
-- At most `log.analyzer.screen-metrics.max-events` events (default 15000, `0` = no limit) are kept per analysis, in log order. When a log has more, the tab shows a warning and the numbers cover only the events kept.
+- At most `log.analyzer.screen-metrics.max-events` events (default 15000, `0` = no limit) are kept per analysis, in log order. An admin can change the limit in the Settings tab without a restart; it applies to analyses made after the change. When a log has more, the tab shows a warning and the numbers cover only the events kept.
 
 ### Repeated Failure Detection
 
@@ -181,7 +181,7 @@ Lists the requests the server answered with HTTP 500 because an exception escape
 - **By URL:** count, first and last occurrence, and the most frequent root causes of each URL. Click a URL to filter the list.
 - **Root cause:** the last `Caused by` of the stack trace (the exception itself when there is none), so `UnhandledException` wrappers do not hide what actually failed.
 - **Request link:** each error is linked to the orphan request (a Request with no Response) the same thread left just before it; the **Request** column jumps to that line in the raw log. No link is made when the thread completed another call between that request and the error, or when an earlier error already took that request, since the orphan then belongs to another failure. Requires API call pairing.
-- **Limit:** `log.analyzer.http-errors.max-events` (default `50000`); a warning is shown when the log has more.
+- **Limit:** `log.analyzer.http-errors.max-events` (default `50000`), or the value set in the admin Settings tab; a warning is shown when the log has more.
 
 The tab and its dashboard card appear only when the log has such errors.
 
@@ -204,7 +204,7 @@ One failure is logged several times: by Hibernate, by each EJB up the call chain
 - **By component:** the 50 component/type pairs with most incidents. An incident counts once for each component in its chain; incidents that name no EJB appear as "(no EJB component)".
 - **By table:** when the log quotes the statement that failed (Hibernate's batch errors: `... SQL: /* update org.mywms.model.StockUnit */ update mywms_stockunit set ...`), the incident carries its table. The chips show incidents per table and filter the list, which separates, say, stock unit contention from sequence or device contention and matches the statement a database monitor reports as waiting on a row lock. Incidents whose log shows no SQL have no table.
 - **Incident list:** time, type, components, table, thread, the first matching message and a link to the line.
-- **Limit:** `log.analyzer.transaction-contention.max-events` (default `50000`); the first incidents of the log are kept.
+- **Limit:** `log.analyzer.transaction-contention.max-events` (default `50000`), or the value set in the admin Settings tab; the first incidents of the log are kept.
 
 The same patterns are available to Anomaly Detection and System Health as the signals `OPTIMISTIC_LOCK`, `TX_MARKED_ROLLBACK` and `IDLE_IN_TRANSACTION` (one signal per matching line, not per incident), and to Critical Issues as the category `CONTENTION`.
 
@@ -581,9 +581,9 @@ Invalid field names or unsafe regex patterns are silently skipped with a server-
 | `log.analyzer.container-tail` | `10000` | Lines fetched for container analysis |
 | `log.analyzer.default-preset` | `WILDFLY` | Default parsing preset |
 | `log.analyzer.screen-metrics.marker` | `WMS2_METRIC` | Prefix of the single-line web-client metric events |
-| `log.analyzer.screen-metrics.max-events` | `15000` | Screen metric events kept per analysis (`0` = no limit) |
-| `log.analyzer.http-errors.max-events` | `50000` | HTTP 500 requests kept per analysis (`0` = no limit) |
-| `log.analyzer.transaction-contention.max-events` | `50000` | Transaction contention incidents kept per analysis (`0` = no limit) |
+| `log.analyzer.screen-metrics.max-events` | `15000` | Screen metric events kept per analysis (`0` = no limit). Editable at runtime in the admin Settings tab (applies to analyses made after the change). |
+| `log.analyzer.http-errors.max-events` | `50000` | HTTP 500 requests kept per analysis (`0` = no limit). Editable at runtime in the admin Settings tab (applies to analyses made after the change). |
+| `log.analyzer.transaction-contention.max-events` | `50000` | Transaction contention incidents kept per analysis (`0` = no limit). Editable at runtime in the admin Settings tab (applies to analyses made after the change). |
 
 All properties can be overridden via environment variables (dots/hyphens become underscores, all uppercase).
 

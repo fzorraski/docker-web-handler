@@ -18,6 +18,8 @@ public class ManageSettingsUseCase {
 
     private static final int MIN_INT_VALUE = 1;
     private static final int MAX_INT_VALUE = 100_000;
+    /** Events of one kind kept per log analysis: they stay in memory for as long as the analysis does. */
+    private static final int MAX_ANALYSIS_EVENTS = 1_000_000;
 
     @Inject
     SettingsRepository settingsRepository;
@@ -101,6 +103,13 @@ public class ManageSettingsUseCase {
             case "logAnalyzerEnabled" -> settings.setLogAnalyzerEnabled(asBoolean(key, value));
             case "logAnalyzerWildflyRequestPerThread" ->
                     settings.setLogAnalyzerWildflyRequestPerThread(asBoolean(key, value));
+            // 0 = no limit, as in application.properties
+            case "logAnalyzerScreenMetricsMaxEvents" ->
+                    settings.setLogAnalyzerScreenMetricsMaxEvents(asInteger(key, value, 0, MAX_ANALYSIS_EVENTS));
+            case "logAnalyzerHttpErrorsMaxEvents" ->
+                    settings.setLogAnalyzerHttpErrorsMaxEvents(asInteger(key, value, 0, MAX_ANALYSIS_EVENTS));
+            case "logAnalyzerContentionMaxEvents" ->
+                    settings.setLogAnalyzerContentionMaxEvents(asInteger(key, value, 0, MAX_ANALYSIS_EVENTS));
             case "protectedImages" -> settings.setProtectedImages(asImageList(key, value));
             case "hiddenImages" -> settings.setHiddenImages(asImageList(key, value));
             case "sessionTimeoutMinutes" -> settings.setSessionTimeoutMinutes(asInteger(key, value));
@@ -167,13 +176,17 @@ public class ManageSettingsUseCase {
     }
 
     private Integer asInteger(String key, Object value, int minValue) {
+        return asInteger(key, value, minValue, MAX_INT_VALUE);
+    }
+
+    private Integer asInteger(String key, Object value, int minValue, int maxValue) {
         if (value == null) return null;
         if (value instanceof Number number) {
             double raw = number.doubleValue();
             int intValue = number.intValue();
-            if (raw != intValue || intValue < minValue || intValue > MAX_INT_VALUE) {
+            if (raw != intValue || intValue < minValue || intValue > maxValue) {
                 throw new InvalidInputException("Setting '" + key + "' expects an integer between "
-                        + minValue + " and " + MAX_INT_VALUE + ".");
+                        + minValue + " and " + maxValue + ".");
             }
             return intValue;
         }

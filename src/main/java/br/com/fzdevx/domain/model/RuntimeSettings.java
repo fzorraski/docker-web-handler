@@ -19,6 +19,9 @@ public class RuntimeSettings {
     private Boolean terminalFileAttachmentEnabled;
     private Boolean logAnalyzerEnabled;
     private Boolean logAnalyzerWildflyRequestPerThread;
+    private Integer logAnalyzerScreenMetricsMaxEvents;
+    private Integer logAnalyzerHttpErrorsMaxEvents;
+    private Integer logAnalyzerContentionMaxEvents;
     private String protectedImages;
     private String hiddenImages;
     private Integer sessionTimeoutMinutes;
@@ -53,6 +56,15 @@ public class RuntimeSettings {
 
     public Boolean getLogAnalyzerEnabled() { return logAnalyzerEnabled; }
     public void setLogAnalyzerEnabled(Boolean logAnalyzerEnabled) { this.logAnalyzerEnabled = logAnalyzerEnabled; }
+
+    public Integer getLogAnalyzerScreenMetricsMaxEvents() { return logAnalyzerScreenMetricsMaxEvents; }
+    public void setLogAnalyzerScreenMetricsMaxEvents(Integer logAnalyzerScreenMetricsMaxEvents) { this.logAnalyzerScreenMetricsMaxEvents = logAnalyzerScreenMetricsMaxEvents; }
+
+    public Integer getLogAnalyzerHttpErrorsMaxEvents() { return logAnalyzerHttpErrorsMaxEvents; }
+    public void setLogAnalyzerHttpErrorsMaxEvents(Integer logAnalyzerHttpErrorsMaxEvents) { this.logAnalyzerHttpErrorsMaxEvents = logAnalyzerHttpErrorsMaxEvents; }
+
+    public Integer getLogAnalyzerContentionMaxEvents() { return logAnalyzerContentionMaxEvents; }
+    public void setLogAnalyzerContentionMaxEvents(Integer logAnalyzerContentionMaxEvents) { this.logAnalyzerContentionMaxEvents = logAnalyzerContentionMaxEvents; }
 
     public Boolean getLogAnalyzerWildflyRequestPerThread() { return logAnalyzerWildflyRequestPerThread; }
     public void setLogAnalyzerWildflyRequestPerThread(Boolean logAnalyzerWildflyRequestPerThread) { this.logAnalyzerWildflyRequestPerThread = logAnalyzerWildflyRequestPerThread; }

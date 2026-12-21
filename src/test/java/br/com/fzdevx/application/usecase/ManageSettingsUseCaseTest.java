@@ -45,6 +45,9 @@ class ManageSettingsUseCaseTest {
         setField(service, "terminalImagePathTemplateDefault", java.util.Optional.of("{path}"));
         setField(service, "logAnalyzerEnabledDefault", false);
         setField(service, "logAnalyzerWildflyRequestPerThreadDefault", true);
+        setField(service, "logAnalyzerScreenMetricsMaxEventsDefault", 15_000);
+        setField(service, "logAnalyzerHttpErrorsMaxEventsDefault", 50_000);
+        setField(service, "logAnalyzerContentionMaxEventsDefault", 50_000);
         setField(service, "sessionTimeoutMinutesDefault", 480);
         setField(service, "auditRetentionDaysDefault", 0);
         setField(service, "auditEnabled", true);
@@ -197,6 +200,39 @@ class ManageSettingsUseCaseTest {
 
         assertThrows(InvalidInputException.class, () -> useCase.update(Map.of("hiddenImages", "bad image;rm")));
         assertThrows(InvalidInputException.class, () -> useCase.update(Map.of("hiddenImages", true)));
+    }
+
+    @Test
+    void logAnalyzerEventLimits_overrideAndReset() {
+        assertEquals(15_000, service.getLogAnalyzerScreenMetricsMaxEvents());
+        assertEquals(50_000, service.getLogAnalyzerHttpErrorsMaxEvents());
+        assertEquals(50_000, service.getLogAnalyzerContentionMaxEvents());
+
+        // above the 100 000 the other integer settings stop at
+        useCase.update(Map.of("logAnalyzerScreenMetricsMaxEvents", 250_000,
+                "logAnalyzerHttpErrorsMaxEvents", 1_000, "logAnalyzerContentionMaxEvents", 0));
+        assertEquals(250_000, service.getLogAnalyzerScreenMetricsMaxEvents());
+        assertEquals(1_000, service.getLogAnalyzerHttpErrorsMaxEvents());
+        // 0 = no limit, as in application.properties
+        assertEquals(0, service.getLogAnalyzerContentionMaxEvents());
+
+        useCase.reset("logAnalyzerScreenMetricsMaxEvents");
+        useCase.reset("logAnalyzerContentionMaxEvents");
+        assertEquals(15_000, service.getLogAnalyzerScreenMetricsMaxEvents());
+        assertEquals(50_000, service.getLogAnalyzerContentionMaxEvents());
+        assertEquals(1_000, service.getLogAnalyzerHttpErrorsMaxEvents());
+    }
+
+    @Test
+    void logAnalyzerEventLimits_rejectOutOfRange() {
+        for (String key : java.util.List.of("logAnalyzerScreenMetricsMaxEvents",
+                "logAnalyzerHttpErrorsMaxEvents", "logAnalyzerContentionMaxEvents")) {
+            assertThrows(InvalidInputException.class, () -> useCase.update(Map.of(key, -1)));
+            assertThrows(InvalidInputException.class, () -> useCase.update(Map.of(key, 1_000_001)));
+            assertThrows(InvalidInputException.class, () -> useCase.update(Map.of(key, "many")));
+        }
+        // the wider range is theirs alone
+        assertThrows(InvalidInputException.class, () -> useCase.update(Map.of("terminalMaxSessions", 250_000)));
     }
 
     @Test

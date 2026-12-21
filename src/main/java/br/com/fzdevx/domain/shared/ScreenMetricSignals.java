@@ -18,8 +18,9 @@ import java.util.Map;
  * placed at the request, so both line up in a bucket.
  *
  * <p>There is deliberately no per-type cap here, unlike the pattern-based extraction: the events
- * are already held in memory (bounded by {@code log.analyzer.screen-metrics.max-events}), and
- * cutting the list would draw a drop to zero at the end of the timeline that never happened.
+ * are already held in memory (bounded by {@code log.analyzer.screen-metrics.max-events} or its
+ * runtime override), and cutting the list would draw a drop to zero at the end of the timeline
+ * that never happened.
  */
 public final class ScreenMetricSignals {
 

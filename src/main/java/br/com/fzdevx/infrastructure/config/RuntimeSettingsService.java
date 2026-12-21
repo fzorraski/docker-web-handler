@@ -71,6 +71,15 @@ public class RuntimeSettingsService {
     @ConfigProperty(name = "log.analyzer.preset.wildfly.request-per-thread", defaultValue = "true")
     boolean logAnalyzerWildflyRequestPerThreadDefault;
 
+    @ConfigProperty(name = "log.analyzer.screen-metrics.max-events", defaultValue = "15000")
+    int logAnalyzerScreenMetricsMaxEventsDefault;
+
+    @ConfigProperty(name = "log.analyzer.http-errors.max-events", defaultValue = "50000")
+    int logAnalyzerHttpErrorsMaxEventsDefault;
+
+    @ConfigProperty(name = "log.analyzer.transaction-contention.max-events", defaultValue = "50000")
+    int logAnalyzerContentionMaxEventsDefault;
+
     @ConfigProperty(name = "protected.images")
     Optional<List<String>> protectedImagesDefault;
 
@@ -193,6 +202,27 @@ public class RuntimeSettingsService {
     }
 
     /**
+     * Web-client screen events kept per analysis (0 = no limit). Like the two limits below, it is
+     * read while an analysis is made: analyses already made keep what they were cut to.
+     */
+    public int getLogAnalyzerScreenMetricsMaxEvents() {
+        Integer override = overrides().getLogAnalyzerScreenMetricsMaxEvents();
+        return override != null ? override : logAnalyzerScreenMetricsMaxEventsDefault;
+    }
+
+    /** HTTP 500 requests kept per analysis (0 = no limit). */
+    public int getLogAnalyzerHttpErrorsMaxEvents() {
+        Integer override = overrides().getLogAnalyzerHttpErrorsMaxEvents();
+        return override != null ? override : logAnalyzerHttpErrorsMaxEventsDefault;
+    }
+
+    /** Transaction contention incidents kept per analysis (0 = no limit). */
+    public int getLogAnalyzerContentionMaxEvents() {
+        Integer override = overrides().getLogAnalyzerContentionMaxEvents();
+        return override != null ? override : logAnalyzerContentionMaxEventsDefault;
+    }
+
+    /**
      * Images whose containers cannot be stopped or removed ({@code protected.images}). A runtime
      * override replaces the property list entirely; an empty override protects nothing.
      */
@@ -303,6 +333,15 @@ public class RuntimeSettingsService {
                 CATEGORY_LOG_ANALYZER, null));
         settings.add(entry("logAnalyzerWildflyRequestPerThread", "boolean", isLogAnalyzerWildflyRequestPerThread(),
                 logAnalyzerWildflyRequestPerThreadDefault, overrides.getLogAnalyzerWildflyRequestPerThread() != null,
+                CATEGORY_LOG_ANALYZER, "logAnalyzerEnabled"));
+        settings.add(entry("logAnalyzerScreenMetricsMaxEvents", "integer", getLogAnalyzerScreenMetricsMaxEvents(),
+                logAnalyzerScreenMetricsMaxEventsDefault, overrides.getLogAnalyzerScreenMetricsMaxEvents() != null,
+                CATEGORY_LOG_ANALYZER, "logAnalyzerEnabled"));
+        settings.add(entry("logAnalyzerHttpErrorsMaxEvents", "integer", getLogAnalyzerHttpErrorsMaxEvents(),
+                logAnalyzerHttpErrorsMaxEventsDefault, overrides.getLogAnalyzerHttpErrorsMaxEvents() != null,
+                CATEGORY_LOG_ANALYZER, "logAnalyzerEnabled"));
+        settings.add(entry("logAnalyzerContentionMaxEvents", "integer", getLogAnalyzerContentionMaxEvents(),
+                logAnalyzerContentionMaxEventsDefault, overrides.getLogAnalyzerContentionMaxEvents() != null,
                 CATEGORY_LOG_ANALYZER, "logAnalyzerEnabled"));
         settings.add(entry("sessionTimeoutMinutes", "integer", getSessionTimeoutMinutes(),
                 sessionTimeoutMinutesDefault, overrides.getSessionTimeoutMinutes() != null,

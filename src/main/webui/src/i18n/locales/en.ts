@@ -1485,6 +1485,9 @@ const en = {
       hiddenImages: 'Hidden images: their containers and images are invisible in the UI, and protected too (comma-separated; empty = none)',
       logAnalyzerEnabled: 'Log analyzer enabled',
       logAnalyzerWildflyRequestPerThread: 'WildFly preset: one request per thread (a call left without a Response becomes an orphan when its endpoint starts again on the thread)',
+      logAnalyzerScreenMetricsMaxEvents: 'Log analyzer: screen events kept per analysis (0 = no limit; applies to new analyses)',
+      logAnalyzerHttpErrorsMaxEvents: 'Log analyzer: HTTP 500 requests kept per analysis (0 = no limit; applies to new analyses)',
+      logAnalyzerContentionMaxEvents: 'Log analyzer: transaction contention incidents kept per analysis (0 = no limit; applies to new analyses)',
       sessionTimeoutMinutes: 'Session timeout (minutes)',
       auditRetentionDays: 'Audit log retention (days, 0 = keep forever)',
     },
@@ -1857,7 +1860,7 @@ const en = {
     },
     httpErrors: {
       description: 'Requests the server answered with HTTP 500 because an exception escaped the handler (UT005023), with the root cause taken from the stack trace. Click a URL to filter the list.',
-      truncated: 'The log has more HTTP 500 errors than the configured limit; only the first ones are listed.',
+      truncated: 'The log has more HTTP 500 errors than the limit set in the admin settings; only the first ones are listed.',
       url: 'URL',
       count: 'Errors',
       rootCause: 'Root cause',
@@ -1866,7 +1869,7 @@ const en = {
     },
     contention: {
       description: 'Transaction contention incidents. The lines one failure writes (Hibernate error, EJB failures up the call chain, stack trace) count as a single incident, attributed to the EJB components that failed.',
-      truncated: 'The log has more incidents than the configured limit; only the first ones are listed.',
+      truncated: 'The log has more incidents than the limit set in the admin settings; only the first ones are listed.',
       peak: 'Peak: {{count}} in {{minutes}} min at {{time}}',
       timeline: 'Incidents over time',
       byComponent: 'By component',
@@ -1892,7 +1895,7 @@ const en = {
       payload: 'Payload',
     },
     screenMetrics: {
-      truncated: 'The log has more screen events than the configured limit (log.analyzer.screen-metrics.max-events). Only the first ones are shown; the numbers below do not cover the whole file.',
+      truncated: 'The log has more screen events than the limit set in the admin settings. Only the first ones are shown; the numbers below do not cover the whole file.',
       description: 'Web-client events (screens opened, searches run). Each event is one log line that already carries its timings, so nothing is paired. Click a screen to see its events.',
       viewScreens: 'By screen',
       viewGrids: 'By grid',

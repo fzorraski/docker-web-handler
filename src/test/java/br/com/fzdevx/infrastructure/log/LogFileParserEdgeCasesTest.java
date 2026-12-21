@@ -27,6 +27,9 @@ class LogFileParserEdgeCasesTest {
         parser = new LogFileParser();
         setField("maxStoredLines", 500_000);
         setField("analysisExecutor", java.util.concurrent.Executors.newSingleThreadExecutor());
+        // an unstubbed mock answers 0 for every event limit: no limit
+        setField("runtimeSettings", org.mockito.Mockito.mock(
+                br.com.fzdevx.infrastructure.config.RuntimeSettingsService.class));
     }
 
     private void setField(String name, Object value) {

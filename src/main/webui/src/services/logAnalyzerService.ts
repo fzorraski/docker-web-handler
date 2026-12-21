@@ -78,7 +78,7 @@ export interface AnalysisSummary {
   jobExecutionCount: number
   screenMetricCount: number
   screenMetricErrorCount: number
-  /** the log had more events than log.analyzer.screen-metrics.max-events */
+  /** the log had more events than the limit (admin setting logAnalyzerScreenMetricsMaxEvents) */
   screenMetricsTruncated: boolean
   repeatedFailureCount: number
   /** requests answered with HTTP 500 (UT005023) */
