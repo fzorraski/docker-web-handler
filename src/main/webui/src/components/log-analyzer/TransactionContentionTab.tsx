@@ -42,6 +42,7 @@ export function TransactionContentionTab({ analysisId, truncated, onJumpToLine }
   const [rowsPerPage, setRowsPerPage] = useState(25)
   const [filterType, setFilterType] = useState('')
   const [filterComponent, setFilterComponent] = useState('')
+  const [filterTable, setFilterTable] = useState('')
   const [filterBucket, setFilterBucket] = useState<string | null>(null)
 
   useEffect(() => {
@@ -54,11 +55,12 @@ export function TransactionContentionTab({ analysisId, truncated, onJumpToLine }
     (signal) => logService.getContentionEvents(analysisId, {
       type: filterType || undefined,
       component: filterComponent || undefined,
+      table: filterTable || undefined,
       timeFrom: filterBucket ?? undefined,
       timeTo: filterBucket ? bucketEnd(filterBucket, bucketMinutes) : undefined,
       page, size: rowsPerPage, signal,
     }),
-    [analysisId, filterType, filterComponent, filterBucket, bucketMinutes, page, rowsPerPage],
+    [analysisId, filterType, filterComponent, filterTable, filterBucket, bucketMinutes, page, rowsPerPage],
   )
 
   const typeLabel = (type: string) => t(`logAnalyzer.contention.types.${type}`, type)
@@ -93,6 +95,22 @@ export function TransactionContentionTab({ analysisId, truncated, onJumpToLine }
               </Typography>
             )}
           </Stack>
+
+          {summary.byTable.length > 0 && (
+            <Stack direction="row" spacing={1} mb={2} flexWrap="wrap" useFlexGap alignItems="center">
+              <Tooltip title={t('logAnalyzer.contention.byTableHint')} arrow>
+                <Typography variant="subtitle2">{t('logAnalyzer.contention.byTable')}</Typography>
+              </Tooltip>
+              {summary.byTable.map(bt => (
+                <Chip key={bt.table} size="small"
+                  label={`${bt.table}: ${bt.count.toLocaleString()}`}
+                  color={filterTable === bt.table ? 'primary' : 'default'}
+                  variant={filterTable === bt.table ? 'filled' : 'outlined'}
+                  onClick={() => { setFilterTable(filterTable === bt.table ? '' : bt.table); setPage(0) }}
+                  sx={{ fontFamily: "'JetBrains Mono', monospace" }} />
+              ))}
+            </Stack>
+          )}
 
           <Stack direction="row" spacing={2} alignItems="center" mb={1}>
             <Typography variant="subtitle2">{t('logAnalyzer.contention.timeline')}</Typography>
@@ -175,6 +193,10 @@ export function TransactionContentionTab({ analysisId, truncated, onJumpToLine }
           value={filterComponent && filterComponent !== '-' ? filterComponent : null}
           onChange={(_, v) => { setFilterComponent(v ?? ''); setPage(0) }}
           renderInput={(params) => <TextField {...params} label={t('logAnalyzer.contention.component')} />} />
+        <Autocomplete size="small" sx={{ minWidth: 260 }} options={data?.filters.tables ?? []}
+          value={filterTable || null}
+          onChange={(_, v) => { setFilterTable(v ?? ''); setPage(0) }}
+          renderInput={(params) => <TextField {...params} label={t('logAnalyzer.contention.table')} />} />
       </Stack>
 
       <TableContainer>
@@ -184,6 +206,7 @@ export function TransactionContentionTab({ analysisId, truncated, onJumpToLine }
               <TableCell>{t('logAnalyzer.httpErrors.time')}</TableCell>
               <TableCell>{t('logAnalyzer.contention.type')}</TableCell>
               <TableCell>{t('logAnalyzer.contention.component')}</TableCell>
+              <TableCell>{t('logAnalyzer.contention.table')}</TableCell>
               <TableCell>{t('logAnalyzer.apiCalls.thread')}</TableCell>
               <TableCell>{t('logAnalyzer.contention.message')}</TableCell>
               {onJumpToLine && <TableCell>{t('logAnalyzer.customFields.line')}</TableCell>}
@@ -199,6 +222,7 @@ export function TransactionContentionTab({ analysisId, truncated, onJumpToLine }
                     <Typography key={c} variant="body2" sx={mono}>{c}</Typography>
                   ))}
                 </TableCell>
+                <TableCell><Typography variant="body2" sx={mono} noWrap>{e.table ?? '-'}</Typography></TableCell>
                 <TableCell><Typography variant="body2" fontSize="0.8rem" noWrap>{e.thread ?? '-'}</Typography></TableCell>
                 <TableCell sx={{ maxWidth: 420 }}>
                   <Tooltip title={e.message} arrow>

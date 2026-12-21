@@ -240,6 +240,8 @@ export interface ContentionEvent {
   lineNumber: number
   sourceFile: string
   message: string
+  /** table of the statement that failed, when the log shows its SQL */
+  table: string | null
 }
 
 export interface ContentionBucket {
@@ -255,10 +257,11 @@ export interface ContentionSummary {
     bucketMinutes: number
     byType: { type: ContentionType; count: number; firstSeen: string | null; lastSeen: string | null }[]
     byComponent: { component: string; type: ContentionType; count: number }[]
+    byTable: { table: string; count: number }[]
     timeline: ContentionBucket[]
     peak: ContentionBucket | null
   }
-  filters: { types: ContentionType[]; components: string[] }
+  filters: { types: ContentionType[]; components: string[]; tables: string[] }
 }
 
 export interface ScreenMetricPage {
@@ -943,11 +946,12 @@ export async function getContentionSummary(id: string, bucketMinutes?: number): 
 
 export async function getContentionEvents(
   id: string,
-  params: { type?: string; component?: string; thread?: string; timeFrom?: string; timeTo?: string; page?: number; size?: number; signal?: AbortSignal } = {},
+  params: { type?: string; component?: string; table?: string; thread?: string; timeFrom?: string; timeTo?: string; page?: number; size?: number; signal?: AbortSignal } = {},
 ): Promise<PaginatedResponse<ContentionEvent>> {
   const q = new URLSearchParams()
   if (params.type) q.set('type', params.type)
   if (params.component) q.set('component', params.component)
+  if (params.table) q.set('table', params.table)
   if (params.thread) q.set('thread', params.thread)
   if (params.timeFrom) q.set('timeFrom', params.timeFrom)
   if (params.timeTo) q.set('timeTo', params.timeTo)

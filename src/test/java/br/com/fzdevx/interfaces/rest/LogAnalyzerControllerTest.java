@@ -911,14 +911,14 @@ class LogAnalyzerControllerTest {
         assertEquals(404, controller.getJobHealth("nonexistent").getStatus());
         assertEquals(404, controller.getHttpErrors("nonexistent", null, null, null, 0, 50).getStatus());
         assertEquals(404, controller.getHttpErrorSummary("nonexistent").getStatus());
-        assertEquals(404, controller.getTransactionContention("nonexistent", null, null, null, null, null, 0, 50).getStatus());
+        assertEquals(404, controller.getTransactionContention("nonexistent", null, null, null, null, null, null, 0, 50).getStatus());
         assertEquals(404, controller.getTransactionContentionSummary("nonexistent", 10).getStatus());
 
         when(runtimeSettings.isLogAnalyzerEnabled()).thenReturn(false);
         assertEquals(403, controller.getJobHealth(ANALYSIS_ID).getStatus());
         assertEquals(403, controller.getHttpErrors(ANALYSIS_ID, null, null, null, 0, 50).getStatus());
         assertEquals(403, controller.getHttpErrorSummary(ANALYSIS_ID).getStatus());
-        assertEquals(403, controller.getTransactionContention(ANALYSIS_ID, null, null, null, null, null, 0, 50).getStatus());
+        assertEquals(403, controller.getTransactionContention(ANALYSIS_ID, null, null, null, null, null, null, 0, 50).getStatus());
         assertEquals(403, controller.getTransactionContentionSummary(ANALYSIS_ID, 10).getStatus());
     }
 
@@ -933,8 +933,8 @@ class LogAnalyzerControllerTest {
                 new HttpRequestError("/ws/app/testConnection/", "task-2", now.plusSeconds(5), "a.UnhandledException",
                         "org.postgresql.util.PSQLException", "org.postgresql.util.PSQLException: closed", 20, "server.log", null, null)), false);
         analysis.setContentionEvents(List.of(
-                new ContentionEvent(ContentionType.OPTIMISTIC_LOCK, List.of("StockUnitServiceBean.create"), "task-1", now, 9, "server.log", "stale"),
-                new ContentionEvent(ContentionType.IDLE_IN_TRANSACTION, List.of(), "worker-1", now.plusMinutes(30), 30, "server.log", "idle")), true);
+                new ContentionEvent(ContentionType.OPTIMISTIC_LOCK, List.of("StockUnitServiceBean.create"), "task-1", now, 9, "server.log", "stale", "mywms_stockunit"),
+                new ContentionEvent(ContentionType.IDLE_IN_TRANSACTION, List.of(), "worker-1", now.plusMinutes(30), 30, "server.log", "idle", null)), true);
         when(analyzeLogFileUseCase.get(analysis.getId())).thenReturn(analysis);
 
         Map<String, Object> errors = (Map<String, Object>) controller
@@ -946,7 +946,7 @@ class LogAnalyzerControllerTest {
         assertEquals(2, ((List<?>) errorSummary.get("urls")).size());
 
         Map<String, Object> events = (Map<String, Object>) controller.getTransactionContention(
-                analysis.getId(), "OPTIMISTIC_LOCK", null, null, "2026-12-14T11:20:00", "2026-12-14T11:30:00", 0, 50).getEntity();
+                analysis.getId(), "OPTIMISTIC_LOCK", null, "mywms_stockunit", null, "2026-12-14T11:20:00", "2026-12-14T11:30:00", 0, 50).getEntity();
         assertEquals(1, events.get("total"));
 
         Map<String, Object> contention = (Map<String, Object>) controller

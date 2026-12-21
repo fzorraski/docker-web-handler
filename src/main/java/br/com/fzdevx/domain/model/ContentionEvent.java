@@ -10,6 +10,7 @@ import java.util.List;
  * @param components EJB {@code Component.method} names that failed in the incident, innermost first;
  *                   empty when the log names none
  * @param lineNumber line of the first record of the incident
+ * @param table      table of the statement that failed, when the log shows its SQL; null otherwise
  */
 public record ContentionEvent(
         ContentionType type,
@@ -18,5 +19,6 @@ public record ContentionEvent(
         LocalDateTime timestamp,
         int lineNumber,
         String sourceFile,
-        String message
+        String message,
+        String table
 ) {}

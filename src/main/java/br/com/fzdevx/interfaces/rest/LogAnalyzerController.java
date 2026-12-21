@@ -850,6 +850,7 @@ public class LogAnalyzerController {
     public Response getTransactionContention(@PathParam("id") String id,
                                              @QueryParam("type") String type,
                                              @QueryParam("component") String component,
+                                             @QueryParam("table") String table,
                                              @QueryParam("thread") String thread,
                                              @QueryParam("timeFrom") String timeFrom,
                                              @QueryParam("timeTo") String timeTo,
@@ -860,7 +861,7 @@ public class LogAnalyzerController {
         if (analysis == null) return analysisNotFound();
 
         var result = queryTransactionContentionUseCase.query(analysis.getContentionEvents(),
-                new QueryTransactionContentionUseCase.Query(type, component, thread,
+                new QueryTransactionContentionUseCase.Query(type, component, table, thread,
                         parseDateTime(timeFrom), parseDateTime(timeTo), page, size));
         return Response.ok(result.toMap()).build();
     }

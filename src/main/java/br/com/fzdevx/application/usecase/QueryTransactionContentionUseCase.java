@@ -29,14 +29,18 @@ public class QueryTransactionContentionUseCase {
 
     public record ComponentCount(String component, ContentionType type, int count) {}
 
+    /** Incidents whose log shows the failing statement, per table of that statement. */
+    public record TableCount(String table, int count) {}
+
     /** @param bucketStart start of the window; it lasts {@code bucketMinutes} */
     public record Bucket(LocalDateTime bucketStart, int total, Map<ContentionType, Integer> counts) {}
 
     /** @param peak the window with most incidents, or null when no incident has a timestamp */
     public record Summary(int total, int bucketMinutes, List<TypeCount> byType,
-                          List<ComponentCount> byComponent, List<Bucket> timeline, Bucket peak) {}
+                          List<ComponentCount> byComponent, List<TableCount> byTable,
+                          List<Bucket> timeline, Bucket peak) {}
 
-    public record Query(String type, String component, String thread,
+    public record Query(String type, String component, String table, String thread,
                         LocalDateTime timeFrom, LocalDateTime timeTo, int page, int size) {}
 
     public PaginatedResult<ContentionEvent> query(List<ContentionEvent> events, Query q) {
@@ -48,6 +52,9 @@ public class QueryTransactionContentionUseCase {
             stream = NO_COMPONENT.equals(q.component())
                     ? stream.filter(e -> e.components().isEmpty())
                     : stream.filter(e -> e.components().contains(q.component()));
+        }
+        if (q.table() != null && !q.table().isBlank()) {
+            stream = stream.filter(e -> q.table().equals(e.table()));
         }
         if (q.thread() != null && !q.thread().isBlank()) {
             stream = stream.filter(e -> q.thread().equals(e.thread()));
@@ -67,6 +74,7 @@ public class QueryTransactionContentionUseCase {
         Map<ContentionType, int[]> typeCounts = new EnumMap<>(ContentionType.class);
         Map<ContentionType, LocalDateTime[]> typeRange = new EnumMap<>(ContentionType.class);
         Map<String, ComponentCount> components = new LinkedHashMap<>();
+        Map<String, Integer> tables = new LinkedHashMap<>();
         TreeMap<LocalDateTime, Map<ContentionType, Integer>> buckets = new TreeMap<>();
 
         for (ContentionEvent event : events) {
@@ -79,6 +87,7 @@ public class QueryTransactionContentionUseCase {
                 buckets.computeIfAbsent(bucketStart(ts, minutes), _ -> new EnumMap<>(ContentionType.class))
                         .merge(event.type(), 1, Integer::sum);
             }
+            if (event.table() != null) tables.merge(event.table(), 1, Integer::sum);
             List<String> names = event.components().isEmpty() ? List.of(NO_COMPONENT) : event.components();
             for (String name : names) {
                 components.merge(name + "|" + event.type(), new ComponentCount(name, event.type(), 1),
@@ -97,6 +106,11 @@ public class QueryTransactionContentionUseCase {
                 .sorted(Comparator.comparingInt(ComponentCount::count).reversed())
                 .limit(TOP_COMPONENTS)
                 .toList();
+        List<TableCount> byTable = tables.entrySet().stream()
+                .map(e -> new TableCount(e.getKey(), e.getValue()))
+                .sorted(Comparator.comparingInt(TableCount::count).reversed())
+                .limit(TOP_COMPONENTS)
+                .toList();
         List<Bucket> timeline = new ArrayList<>(buckets.size());
         Bucket peak = null;
         for (var entry : buckets.entrySet()) {
@@ -105,13 +119,14 @@ public class QueryTransactionContentionUseCase {
             timeline.add(bucket);
             if (peak == null || total > peak.total()) peak = bucket;
         }
-        return new Summary(events.size(), minutes, byType, byComponent, timeline, peak);
+        return new Summary(events.size(), minutes, byType, byComponent, byTable, timeline, peak);
     }
 
     public Map<String, Object> getFilters(List<ContentionEvent> events) {
         var types = events.stream().map(e -> e.type().name()).distinct().sorted().toList();
         var components = events.stream().flatMap(e -> e.components().stream()).distinct().sorted().toList();
-        return Map.of("types", types, "components", components);
+        var tables = events.stream().map(ContentionEvent::table).filter(t -> t != null).distinct().sorted().toList();
+        return Map.of("types", types, "components", components, "tables", tables);
     }
 
     private static LocalDateTime bucketStart(LocalDateTime ts, int minutes) {

@@ -199,7 +199,8 @@ One failure is logged several times: by Hibernate, by each EJB up the call chain
 - **By type:** incident count per type; click a chip to filter.
 - **Timeline:** incidents per window (5, 10, 30 or 60 minutes), stacked by type, with the peak window called out. Click a bar to list the incidents of that window.
 - **By component:** the 50 component/type pairs with most incidents. An incident counts once for each component in its chain; incidents that name no EJB appear as "(no EJB component)".
-- **Incident list:** time, type, components, thread, the first matching message and a link to the line.
+- **By table:** when the log quotes the statement that failed (Hibernate's batch errors: `... SQL: /* update org.mywms.model.StockUnit */ update mywms_stockunit set ...`), the incident carries its table. The chips show incidents per table and filter the list, which separates, say, stock unit contention from sequence or device contention and matches the statement a database monitor reports as waiting on a row lock. Incidents whose log shows no SQL have no table.
+- **Incident list:** time, type, components, table, thread, the first matching message and a link to the line.
 - **Limit:** `log.analyzer.transaction-contention.max-events` (default `50000`); the first incidents of the log are kept.
 
 The same patterns are available to Anomaly Detection and System Health as the signals `OPTIMISTIC_LOCK`, `TX_MARKED_ROLLBACK` and `IDLE_IN_TRANSACTION` (one signal per matching line, not per incident), and to Critical Issues as the category `CONTENTION`.
@@ -652,7 +653,7 @@ GET /api/logs/analyzer/{id}/jobs/filters
 GET /api/logs/analyzer/{id}/jobs/health
 GET /api/logs/analyzer/{id}/http-errors?url=&cause=&thread=&page=0&size=50
 GET /api/logs/analyzer/{id}/http-errors/summary
-GET /api/logs/analyzer/{id}/transaction-contention?type=&component=&thread=&timeFrom=&timeTo=&page=0&size=50
+GET /api/logs/analyzer/{id}/transaction-contention?type=&component=&table=&thread=&timeFrom=&timeTo=&page=0&size=50
 GET /api/logs/analyzer/{id}/transaction-contention/summary?bucketMinutes=10
 GET /api/logs/analyzer/{id}/screen-metrics?action=&screen=&user=&status=ok|error&timeFrom=&timeTo=&sort=time|duration|open|data|screen&sortDir=asc&page=0&size=50
 GET /api/logs/analyzer/{id}/screen-metrics/filters

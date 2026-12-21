@@ -60,6 +60,10 @@ public class TransactionContentionExtractor {
     private static final String EJB_FAILURE_CODE = "WFLYEJB0034";
     private static final String ON_COMPONENT = "on component ";
     private static final String FOR_METHOD = " for method ";
+    private static final List<String> STATEMENT_INTROS = List.of("SQL: ", "Batch entry ");
+    private static final List<String> STATEMENT_VERBS = List.of("update ", "delete from ", "insert into ");
+    /** How far after the introduction the table name may end (the SQL comment names the entity class). */
+    private static final int MAX_STATEMENT_PREFIX = 600;
 
     /** {@code truncated} is true when the log had more incidents than {@code maxEvents}. */
     public record Result(List<ContentionEvent> events, boolean truncated) {}
@@ -75,6 +79,7 @@ public class TransactionContentionExtractor {
         final int lineNumber;
         final String sourceFile;
         final String message;
+        String table;
 
         Incident(ContentionType type, String thread, LocalDateTime start, int lineNumber,
                  String sourceFile, String message) {
@@ -88,7 +93,7 @@ public class TransactionContentionExtractor {
         }
 
         ContentionEvent toEvent() {
-            return new ContentionEvent(type, List.copyOf(components), thread, start, lineNumber, sourceFile, message);
+            return new ContentionEvent(type, List.copyOf(components), thread, start, lineNumber, sourceFile, message, table);
         }
     }
 
@@ -103,6 +108,7 @@ public class TransactionContentionExtractor {
         String message;
         /** Logger and start of the message, when the recognized line itself (not its stack trace) matched. */
         String signature;
+        String table;
     }
 
     /**
@@ -134,6 +140,8 @@ public class TransactionContentionExtractor {
                 }
             }
             if (message == null) continue;
+            // Any line of the record may quote the statement, not only the one that names the failure.
+            if (current.table == null) current.table = statementTable(message);
             ContentionType type = classify(message);
             if (type == null) continue;
             // The whole record decides, not its first matching line: a wrapper exception in the header
@@ -183,6 +191,57 @@ public class TransactionContentionExtractor {
         return message.substring(start, end) + "." + message.substring(nameStart, paren);
     }
 
+    /**
+     * Table of the statement Hibernate quotes when a batch fails, e.g.
+     * {@code ... SQL: /* update org.mywms.model.StockUnit *&#47; update mywms_stockunit set ...} or
+     * {@code Batch entry 0 /* update ... *&#47; update spk_customerorder_integration set ...}.
+     * Null when the line quotes no statement. Index scans over a bounded window, as in
+     * {@link #ejbComponent}: the line can be arbitrarily long.
+     */
+    static String statementTable(String message) {
+        // Every introduction is tried, earliest first: "SQL: " may also sit inside a string literal
+        // of the statement a "Batch entry" quotes. Each index is looked up again only once the scan
+        // has passed it, so a line full of introductions is still read in one pass.
+        int[] next = new int[STATEMENT_INTROS.size()];
+        java.util.Arrays.fill(next, -2);
+        int from = 0;
+        while (true) {
+            int intro = -1;
+            for (int i = 0; i < next.length; i++) {
+                if (next[i] != -1 && next[i] < from) next[i] = message.indexOf(STATEMENT_INTROS.get(i), from);
+                if (next[i] >= 0 && (intro < 0 || next[i] < next[intro])) intro = i;
+            }
+            if (intro < 0) return null;
+            String table = tableAfter(message, next[intro] + STATEMENT_INTROS.get(intro).length());
+            if (table != null) return table;
+            from = next[intro] + 1;
+        }
+    }
+
+    private static String tableAfter(String message, int at) {
+        int limit = Math.min(message.length(), at + MAX_STATEMENT_PREFIX);
+        // "Batch entry 12 " carries the entry number before the statement
+        while (at < limit && (Character.isDigit(message.charAt(at)) || message.charAt(at) == ' ')) at++;
+        if (message.startsWith("/*", at)) {
+            int end = message.indexOf("*/", at);
+            if (end < 0 || end >= limit) return null;
+            at = end + 2;
+        }
+        while (at < limit && message.charAt(at) == ' ') at++;
+        for (String verb : STATEMENT_VERBS) {
+            if (!message.regionMatches(true, at, verb, 0, verb.length())) continue;
+            int start = at + verb.length();
+            int end = start;
+            while (end < limit && isTableChar(message.charAt(end))) end++;
+            return end > start ? message.substring(start, end).toLowerCase(java.util.Locale.ROOT) : null;
+        }
+        return null;
+    }
+
+    private static boolean isTableChar(char c) {
+        return Character.isLetterOrDigit(c) || c == '_' || c == '.' || c == '$';
+    }
+
     private static boolean isNameChar(char c) {
         return Character.isLetterOrDigit(c) || c == '_' || c == '$';
     }
@@ -205,6 +264,7 @@ public class TransactionContentionExtractor {
             open.put(key, incident);
         }
         if (record.component != null) incident.components.add(record.component);
+        if (incident.table == null) incident.table = record.table;
         if (record.signature != null) incident.signatures.add(record.signature);
         if (record.timestamp != null) incident.last = record.timestamp;
     }
@@ -214,6 +274,8 @@ public class TransactionContentionExtractor {
         if (record.timestamp == null || incident.last == null || incident.start == null) return false;
         if (Duration.between(incident.last, record.timestamp).toMillis() > INCIDENT_GAP_MS) return false;
         if (Duration.between(incident.start, record.timestamp).toMillis() > INCIDENT_MAX_SPAN_MS) return false;
+        // Two statements on different tables are two failures, however close together.
+        if (record.table != null && incident.table != null && !record.table.equals(incident.table)) return false;
         if (record.component != null) return !incident.components.contains(record.component);
         // A record that names no EJB starts a new failure when it is the same message again.
         return record.signature == null || !incident.signatures.contains(record.signature);

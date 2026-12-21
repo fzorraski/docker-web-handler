@@ -18,7 +18,9 @@ class QueryTransactionContentionUseCaseTest {
     private final QueryTransactionContentionUseCase useCase = new QueryTransactionContentionUseCase();
 
     private static ContentionEvent event(ContentionType type, int minute, String thread, String... components) {
-        return new ContentionEvent(type, List.of(components), thread, T0.plusMinutes(minute), minute, "server.log", "msg");
+        // the first three are stock unit updates, the rest quote no statement
+        String table = minute < 30 ? (minute == 29 ? "los_device" : "mywms_stockunit") : null;
+        return new ContentionEvent(type, List.of(components), thread, T0.plusMinutes(minute), minute, "server.log", "msg", table);
     }
 
     private final List<ContentionEvent> events = List.of(
@@ -41,6 +43,10 @@ class QueryTransactionContentionUseCaseTest {
         assertEquals("StockUnitServiceBean.create", summary.byComponent().getFirst().component());
         assertEquals(2, summary.byComponent().getFirst().count());
 
+        assertEquals(List.of("mywms_stockunit", "los_device"),
+                summary.byTable().stream().map(QueryTransactionContentionUseCase.TableCount::table).toList());
+        assertEquals(2, summary.byTable().getFirst().count());
+
         assertEquals(List.of(T0.plusMinutes(20), T0.plusMinutes(30), T0.plusMinutes(60)),
                 summary.timeline().stream().map(QueryTransactionContentionUseCase.Bucket::bucketStart).toList());
         assertEquals(T0.plusMinutes(20), summary.peak().bucketStart());
@@ -58,10 +64,12 @@ class QueryTransactionContentionUseCaseTest {
 
     @Test
     void filtersByTypeComponentThreadAndTime() {
-        assertEquals(3, useCase.query(events, new Query("optimistic_lock", null, null, null, null, 0, 50)).total());
-        assertEquals(2, useCase.query(events, new Query(null, "StockUnitServiceBean.create", null, null, null, 0, 50)).total());
-        assertEquals(2, useCase.query(events, new Query(null, QueryTransactionContentionUseCase.NO_COMPONENT, null, null, null, 0, 50)).total());
-        assertEquals(2, useCase.query(events, new Query(null, null, "worker-1", null, null, 0, 50)).total());
-        assertEquals(3, useCase.query(events, new Query(null, null, null, T0.plusMinutes(20), T0.plusMinutes(30), 0, 50)).total());
+        assertEquals(3, useCase.query(events, new Query("optimistic_lock", null, null, null, null, null, 0, 50)).total());
+        assertEquals(2, useCase.query(events, new Query(null, "StockUnitServiceBean.create", null, null, null, null, 0, 50)).total());
+        assertEquals(2, useCase.query(events, new Query(null, QueryTransactionContentionUseCase.NO_COMPONENT, null, null, null, null, 0, 50)).total());
+        assertEquals(2, useCase.query(events, new Query(null, null, null, "worker-1", null, null, 0, 50)).total());
+        assertEquals(2, useCase.query(events, new Query(null, null, "mywms_stockunit", null, null, null, 0, 50)).total());
+        assertEquals(List.of("los_device", "mywms_stockunit"), useCase.getFilters(events).get("tables"));
+        assertEquals(3, useCase.query(events, new Query(null, null, null, null, T0.plusMinutes(20), T0.plusMinutes(30), 0, 50)).total());
     }
 }

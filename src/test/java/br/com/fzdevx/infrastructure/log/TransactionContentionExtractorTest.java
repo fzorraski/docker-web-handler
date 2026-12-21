@@ -142,6 +142,67 @@ class TransactionContentionExtractorTest {
     }
 
     @Test
+    void namesTheTableOfTheStatementThatFailed() {
+        header(0, "task-1", "HHH000315: Exception executing batch [org.hibernate.StaleStateException: Batch update returned unexpected row count from update [0]; actual row count: 0; expected: 1], SQL: /* update org.mywms.model.StockUnit */ update mywms_stockunit set additionalContent=?, version=? where id=? and version=?");
+        header(1, "task-1", EJB.formatted("StockUnitServiceBean", "Stock", "create"));
+        stack("Caused by: org.hibernate.StaleStateException: Batch update returned unexpected row count");
+        header(5000, "task-2", "IJ031070: Transaction cannot proceed: STATUS_MARKED_ROLLBACK");
+
+        List<ContentionEvent> events = extract();
+
+        assertEquals("mywms_stockunit", events.get(0).table());
+        assertEquals(null, events.get(1).table());
+    }
+
+    @Test
+    void readsTheTableFromTheStatementFormsHibernateQuotes() {
+        assertEquals("los_device", TransactionContentionExtractor.statementTable(
+                "x], SQL: /* update de.linogistix.los.location.model.LOSDevice */ update los_device set a=?"));
+        assertEquals("spk_customerorder_integration", TransactionContentionExtractor.statementTable(
+                "Batch entry 12 /* update a.b.CustomerOrderIntegration */ update spk_customerorder_integration set a=(NULL) was aborted"));
+        assertEquals("los_grrposition", TransactionContentionExtractor.statementTable("SQL: insert into LOS_GRRPOSITION (id) values (?)"));
+        assertEquals("public.stock", TransactionContentionExtractor.statementTable("SQL: DELETE FROM public.stock where id=?"));
+        assertEquals(null, TransactionContentionExtractor.statementTable("SQL: select * from x"));
+        assertEquals(null, TransactionContentionExtractor.statementTable("no statement here"));
+        assertEquals(null, TransactionContentionExtractor.statementTable("SQL: /* " + "a".repeat(2_000_000)));
+    }
+
+    @Test
+    void theTableIsReadFromAnyLineOfTheRecord() {
+        header(0, "task-1", "HHH000315: Exception executing batch [java.sql.BatchUpdateException: Batch entry 0 update foo set note='line1");
+        stack("line2' was aborted: ERROR: deadlock detected");
+        stack("  Detail: Process 1 waits for ShareLock], SQL: update foo set note=?");
+
+        List<ContentionEvent> events = extract();
+
+        assertEquals(1, events.size());
+        assertEquals(ContentionType.DEADLOCK, events.getFirst().type());
+        assertEquals("foo", events.getFirst().table());
+    }
+
+    @Test
+    void failuresOnDifferentTablesAreNotFoldedTogether() {
+        header(100, "task-1", "HHH000315: Exception executing batch [org.hibernate.StaleStateException: Batch update returned unexpected row count], SQL: /* update de.linogistix.los.location.model.LOSDevice */ update los_device set a=?");
+        header(600, "task-1", "HHH000315: Exception executing batch [org.hibernate.StaleStateException: Batch update returned unexpected row count], SQL: /* update org.mywms.model.StockUnit */ update mywms_stockunit set a=?");
+
+        assertEquals(List.of("los_device", "mywms_stockunit"),
+                extract().stream().map(ContentionEvent::table).toList());
+    }
+
+    @Test
+    void anIntroductionThatLeadsNowhereDoesNotHideTheNextOne() {
+        assertEquals("spk_order", TransactionContentionExtractor.statementTable(
+                "Batch entry 0 update spk_order set obs='see SQL: n/a' was aborted: ERROR: deadlock detected"));
+        assertEquals("x", TransactionContentionExtractor.statementTable("SQL: select 1 ... Batch entry 3 update x set a=1"));
+        assertEquals("y", TransactionContentionExtractor.statementTable("SQL: select 1, SQL: update y set a=1"));
+        String flood = "SQL: n/a ".repeat(300_000);
+        long start = System.nanoTime();
+        assertEquals(null, TransactionContentionExtractor.statementTable(flood));
+        assertEquals("z", TransactionContentionExtractor.statementTable(flood + "Batch entry 1 update z set a=1"));
+        assertTrue(System.nanoTime() - start < 2_000_000_000L);
+    }
+
+    @Test
     void theSettingNameIsNotAnIdleInTransactionIncident() {
         header(0, "worker-1", "SET idle_in_transaction_session_timeout = 60000");
 
