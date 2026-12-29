@@ -124,6 +124,64 @@ class ContainerSseControllerTest {
         assertEquals(403, controller.prepareRemove(req).getStatus());
     }
 
+    // ---- prepareRun: a database on another repository's server ----
+
+    private RunContainerRequest runRequestBorrowing() {
+        RunContainerRequest req = new RunContainerRequest();
+        req.setRepository("myapp");
+        req.setTag("1.0");
+        req.setContainerName("c1");
+        req.setDatabaseName("mydb");
+        req.setDatabaseRepository("myapp-qa");
+        return req;
+    }
+
+    @org.junit.jupiter.api.Test
+    void prepareRun_borrowedDatabase_refused_returns403AndNeverStashes() {
+        controller.databaseSourcePolicy =
+                org.mockito.Mockito.mock(br.com.fzdevx.infrastructure.config.DatabaseSourcePolicy.class);
+        when(controller.databaseSourcePolicy.refusal("myapp", "myapp-qa"))
+                .thenReturn(java.util.Optional.of("You are not allowed to use databases from another repository."));
+
+        var response = controller.prepareRun(runRequestBorrowing());
+
+        assertEquals(403, response.getStatus());
+        verify(requestStash, org.mockito.Mockito.never()).stash(any());
+    }
+
+    @org.junit.jupiter.api.Test
+    void prepareRun_borrowedDatabase_allowed_guardsTheSourceNotTheImageRepository() {
+        controller.databaseSourcePolicy =
+                org.mockito.Mockito.mock(br.com.fzdevx.infrastructure.config.DatabaseSourcePolicy.class);
+        when(controller.databaseSourcePolicy.refusal("myapp", "myapp-qa")).thenReturn(java.util.Optional.empty());
+        when(requestStash.stash(any())).thenReturn("t");
+
+        var response = controller.prepareRun(runRequestBorrowing());
+
+        assertEquals(200, response.getStatus());
+        verify(tenantEntitlements).requireDatabaseAllowed("myapp-qa");
+        verify(managedDatabaseRepository).find("myapp-qa", "mydb");
+        verify(managedDatabaseRepository, org.mockito.Mockito.never()).find(eq("myapp"), any());
+    }
+
+    @org.junit.jupiter.api.Test
+    void prepareRun_sourceWithoutADatabase_borrowsNothing_andClientLabelsAreDropped() {
+        when(requestStash.stash(any())).thenReturn("t");
+        RunContainerRequest req = runRequestBorrowing();
+        req.setDatabaseName(null);
+        // a client must not write the labels the run stamps (tenant, creator, source)
+        req.setExtraLabels(java.util.Map.of(
+                br.com.fzdevx.domain.shared.Constants.DATABASE_REPOSITORY_LABEL, "other-server"));
+
+        controller.prepareRun(req);
+
+        org.mockito.ArgumentCaptor<RunContainerRequest> captor =
+                org.mockito.ArgumentCaptor.forClass(RunContainerRequest.class);
+        verify(requestStash).stash(captor.capture());
+        assertNull(captor.getValue().getDatabaseRepository());
+        assertNull(captor.getValue().getExtraLabels());
+    }
+
     // ---- prepareRun: arming database deletion ----
 
     private RunContainerRequest runRequestArmingDeletion() {

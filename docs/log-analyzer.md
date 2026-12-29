@@ -576,7 +576,7 @@ Invalid field names or unsafe regex patterns are silently skipped with a server-
 | Property | Default | Description |
 |----------|---------|-------------|
 | `log.analyzer.enabled` | `false` | Enable the Log Analyzer feature |
-| `log.analyzer.max-file-size-mb` | `500` | Maximum upload size per file (MB) |
+| `log.analyzer.max-file-size-mb` | `500` | Maximum upload size per file (MB). Editable at runtime in the admin Settings tab (1 to 5000); the whole upload stays limited to 5 GB by `quarkus.http.limits.max-body-size`. |
 | `log.analyzer.max-files` | `5` | Maximum analyses kept in memory, for all users. Editable at runtime in the admin Settings tab (1 to 50); a new analysis beyond the limit evicts the oldest one, and lowering the limit evicts nothing by itself. |
 | `log.analyzer.file-ttl-minutes` | `120` | Auto-eviction time (minutes) |
 | `log.analyzer.slow-threshold-ms` | `1000` | API call slow threshold (ms) |

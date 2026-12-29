@@ -90,6 +90,9 @@ public class ContainerSseController {
     @Inject
     br.com.fzdevx.infrastructure.persistence.SnapshotStorageService snapshotStorageService;
 
+    @Inject
+    br.com.fzdevx.infrastructure.config.DatabaseSourcePolicy databaseSourcePolicy;
+
     @GET
     @Path("/updates")
     @Produces(MediaType.SERVER_SENT_EVENTS)
@@ -144,11 +147,34 @@ public class ContainerSseController {
             request.setOperationsPassword(null);
         }
 
+        // server-side labels (CI stamps them itself): a client must not overwrite
+        // the tenant, creator or database-repository labels the run writes
+        request.setExtraLabels(null);
+
+        // A database on another repository's server: without a database nothing is
+        // borrowed, otherwise allowlist, per-user grant and tenant entitlement apply.
+        if (request.getDatabaseName() == null || request.getDatabaseName().isBlank()) {
+            request.setDatabaseRepository(null);
+        }
+        String dbRepository = request.databaseRepositoryOrOwn();
+        if (request.borrowsDatabase()) {
+            if (InputValidator.validateRepository(dbRepository).isPresent()) {
+                return jakarta.ws.rs.core.Response.status(400)
+                        .entity(Map.of("error", "Invalid database repository.")).build();
+            }
+            Optional<String> refusal = databaseSourcePolicy.refusal(request.getRepository(), dbRepository);
+            if (refusal.isPresent()) {
+                // {error}, not {code: FORBIDDEN} - see the arming gate below
+                return jakarta.ws.rs.core.Response.status(403)
+                        .entity(Map.of("error", refusal.get())).build();
+            }
+        }
+
         // Tenant stamping/guards happen here (request scope); the SSE stream runs off a ticket.
         if (request.getRepository() != null) {
             tenantEntitlements.requireRepositoryAllowed(request.getRepository());
             if (request.getDatabaseName() != null) {
-                tenantEntitlements.requireDatabaseAllowed(request.getRepository());
+                tenantEntitlements.requireDatabaseAllowed(dbRepository);
             }
         }
         request.setTenantId(tenantVisibility.resolveCreationTenant(request.getTenantId(), request.isNoTenant()));
@@ -169,8 +195,8 @@ public class ContainerSseController {
             snapshotStorageService.findById(request.getSnapshotId()).ifPresent(snapshot ->
                     tenantVisibility.requireVisible(snapshot.getTenantId(), snapshot.getSharedWithTenants()));
         }
-        if (request.getRepository() != null && request.getDatabaseName() != null) {
-            managedDatabaseRepository.find(request.getRepository(), request.getDatabaseName())
+        if (dbRepository != null && request.getDatabaseName() != null) {
+            managedDatabaseRepository.find(dbRepository, request.getDatabaseName())
                     .ifPresent(db -> tenantVisibility.requireVisible(db.getTenantId()));
         }
 
@@ -183,7 +209,7 @@ public class ContainerSseController {
                 return jakarta.ws.rs.core.Response.status(400)
                         .entity(Map.of("error", "Database deletion on expiration requires a database.")).build();
             }
-            if (!deletionPolicy.canArmDeletion(request.getRepository(), request.getDatabaseName(),
+            if (!deletionPolicy.canArmDeletion(dbRepository, request.getDatabaseName(),
                     request.isCreateDatabase())) {
                 // {error}, not {code: FORBIDDEN}: this is an expected per-database
                 // refusal, and the FORBIDDEN shape triggers the frontend's global

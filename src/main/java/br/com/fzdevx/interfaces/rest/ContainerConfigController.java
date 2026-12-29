@@ -67,6 +67,9 @@ public class ContainerConfigController {
     br.com.fzdevx.infrastructure.config.RbacSettings rbacSettings;
 
     @Inject
+    br.com.fzdevx.infrastructure.config.DatabaseSourcePolicy databaseSourcePolicy;
+
+    @Inject
     RequestStash requestStash;
 
     @Inject
@@ -507,6 +510,33 @@ public class ContainerConfigController {
         }
 
         return response;
+    }
+
+    /**
+     * Other repositories whose databases the caller may attach to a container of
+     * {@code repository}. Empty for anyone without the per-user grant, which is
+     * what hides the choice in the form. {@code dbEnvVar} is the variable the
+     * image itself reads the database name from, so the form keeps filling that
+     * one whichever server the database comes from.
+     */
+    @RequiresPermission(Permission.CONTAINERS_RUN)
+    @GET
+    @Path("/database-sources")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Map<String, Object> getDatabaseSources(@QueryParam("repository") String repository) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("sources", List.of());
+        if (InputValidator.validateRepository(repository).isPresent()
+                || !allowedRepositoryResolver.isAllowed(repository)
+                || !tenantEntitlements.repositoryAllowed(repository)) {
+            return result;
+        }
+        List<String> sources = databaseSourcePolicy.sourcesForCaller(repository);
+        result.put("sources", sources);
+        if (!sources.isEmpty()) {
+            databaseService.getDbEnvVar(repository).ifPresent(name -> result.put("dbEnvVar", name));
+        }
+        return result;
     }
 
     @GET

@@ -44,7 +44,8 @@ export function useContainerDialogs() {
   const [cleanupRunning, setCleanupRunning] = useState(false)
 
   const openSnapshot = useCallback((c: DockerContainer) => {
-    setSnapshotRepo(c.repository ?? undefined)
+    // the snapshot is taken on the server that holds the database
+    setSnapshotRepo(c.databaseRepository ?? c.repository ?? undefined)
     setSnapshotDb(c.databaseName ?? undefined)
     setSnapshotContainerName(c.names)
     setSnapshotOpen(true)

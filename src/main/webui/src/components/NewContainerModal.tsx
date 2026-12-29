@@ -30,6 +30,7 @@ import { useTranslation } from 'react-i18next'
 import {
   getAllowedRepositories,
   getDatabaseConflicts,
+  getDatabaseSources,
   getFeatures,
   getRepositoryDatabases,
   getRepositoryConfig,
@@ -75,6 +76,11 @@ const sectionSx = {
   bgcolor: 'rgba(255,255,255,0.02)',
 }
 
+/** For values interpolated into a translation that is rendered as HTML (i18n does not escape). */
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+}
+
 export default function NewContainerModal({ open, onClose, onCreated }: Props) {
   const { notify, confirm } = useNotification()
   const { t } = useTranslation()
@@ -98,6 +104,10 @@ export default function NewContainerModal({ open, onClose, onCreated }: Props) {
   const [databases, setDatabases] = useState<string[]>([])
   const [selectedDb, setSelectedDb] = useState<string | null>(null)
   const [dbEnvVar, setDbEnvVar] = useState<string | null>(null)
+  // other repositories whose databases this user may attach; '' = the image's own server
+  const [dbSources, setDbSources] = useState<string[]>([])
+  const [dbSource, setDbSource] = useState('')
+  const [ownDbEnvVar, setOwnDbEnvVar] = useState<string | null>(null)
   const [dbLoading, setDbLoading] = useState(false)
   const [dbDeletionEnabled, setDbDeletionEnabled] = useState(false)
   const [deleteDbOnExpiration, setDeleteDbOnExpiration] = useState(false)
@@ -129,6 +139,9 @@ export default function NewContainerModal({ open, onClose, onCreated }: Props) {
   const migrationPreview = useMigrationPreview()
   const [runTicket, setRunTicket] = useState<string | null>(null)
   const [cancelling, setCancelling] = useState(false)
+  // every database lookup goes to the repository that holds the database
+  const dbRepo = dbSource || selectedRepo
+  const borrowingDb = !!dbSource && dbSource !== selectedRepo
   const activeDbName = dbMode === 'restore' ? restoreTargetDb.trim() || null : selectedDb
   const hasDbUsageConflict = (dbConflict?.inUseByContainers?.length ?? 0) > 0
   const restoreDbExists = !!(dbMode === 'restore' && restoreTargetDb.trim() && databases.includes(restoreTargetDb.trim()))
@@ -185,26 +198,25 @@ export default function NewContainerModal({ open, onClose, onCreated }: Props) {
       setAllTags([])
       setSelectedTag(null)
       setEnvVars([])
-      setDbEnabled(false)
-      setDatabases([])
-      setSelectedDb(null)
-      setDbEnvVar(null)
-      setScriptsResponse(null)
-      setSelectedOptionalScripts([])
+      setDbSources([])
+      setDbSource('')
+      setOwnDbEnvVar(null)
       setMigrationApiAvail(false)
       return
     }
+    // a source belongs to the repository it was offered for
+    setDbSource('')
+    setDbSources([])
+    setOwnDbEnvVar(null)
+    getDatabaseSources(selectedRepo)
+      .then((res) => {
+        setDbSources(res.sources ?? [])
+        setOwnDbEnvVar(res.dbEnvVar ?? null)
+      })
+      .catch(() => setDbSources([]))
     if (migrationFeatureEnabled) {
       isMigrationApiAvailable(selectedRepo).then(setMigrationApiAvail).catch(() => setMigrationApiAvail(false))
     }
-    getPostRestoreScripts(selectedRepo)
-      .then((res) => {
-        setScriptsResponse(res)
-        if (res.enabled) {
-          setSelectedOptionalScripts([])
-        }
-      })
-      .catch(() => setScriptsResponse(null))
     setTagsLoading(true)
     setSelectedTag(null)
     getRepositoryTags(selectedRepo)
@@ -228,37 +240,66 @@ export default function NewContainerModal({ open, onClose, onCreated }: Props) {
         setExpiresAt(dayjs().add(cfg.defaultExpirationMinutes, 'minute'))
       })
       .catch(() => {})
+  }, [selectedRepo])
+
+  // Databases, their conflicts and the post-restore scripts come from the
+  // repository that holds the database: the selected one, or a borrowed source.
+  useEffect(() => {
     // everything derived from the previous repository's databases is stale now:
     // a cached conflict (createdByMe, scheduledForDeletionBy) must not gate or
     // lock fields for a same-named database in the newly selected repository
+    // The name this form wrote into the database variable goes with it: left behind, the
+    // container would open that name on the other server, outside every database check.
+    const filledDbName = selectedDb ?? (restoreTargetDb.trim() || null)
+    if (dbEnvVar && filledDbName) {
+      setEnvVars((prev) => prev.filter((e) => !(e.key === dbEnvVar && e.value === filledDbName)))
+    }
     setRestoreTargetDb('')
     setSelectedDump(null)
     setSelectedSnapshot(null)
     setDbConflict(null)
     setDeleteDbOnExpiration(false)
-    repositoryHasDatabases(selectedRepo)
+    setCreateDatabase(false)
+    setDatabases([])
+    setSelectedDb(null)
+    setDbEnvVar(null)
+    setScriptsResponse(null)
+    setSelectedOptionalScripts([])
+    if (!dbRepo) {
+      setDbEnabled(false)
+      return
+    }
+    // a slow answer for the previous repository must not land on this one
+    let stale = false
+    getPostRestoreScripts(dbRepo)
+      .then((res) => { if (!stale) setScriptsResponse(res) })
+      .catch(() => { if (!stale) setScriptsResponse(null) })
+    repositoryHasDatabases(dbRepo)
       .then((has) => {
+        if (stale) return
         setDbEnabled(has)
-        setDatabases([])
-        setSelectedDb(null)
-        setDbEnvVar(null)
         if (has) {
           setDbLoading(true)
-          getRepositoryDatabases(selectedRepo)
+          getRepositoryDatabases(dbRepo)
             .then((res) => {
+              if (stale) return
               if (res.state === 1 && res.databases) {
                 setDatabases(res.databases)
-                setDbEnvVar(res.dbEnvVar ?? null)
+                // the image reads the name from ITS variable, whichever server lends the database
+                setDbEnvVar((borrowingDb ? ownDbEnvVar : null) ?? res.dbEnvVar ?? null)
               } else if (res.message) {
                 notify(res.message, 'error')
               }
             })
-            .catch(() => setDatabases([]))
-            .finally(() => setDbLoading(false))
+            .catch(() => { if (!stale) setDatabases([]) })
+            .finally(() => { if (!stale) setDbLoading(false) })
         }
       })
-      .catch(() => setDbEnabled(false))
-  }, [selectedRepo])
+      .catch(() => { if (!stale) setDbEnabled(false) })
+    return () => { stale = true }
+    // selectedRepo too: switching the image repository to the one that was the source keeps
+    // dbRepo equal, yet the variable name and the selection belong to the previous image
+  }, [dbRepo, selectedRepo])
 
   useEffect(() => {
     if (dbMode !== 'restore') return
@@ -266,7 +307,7 @@ export default function NewContainerModal({ open, onClose, onCreated }: Props) {
     setDbConflict(null)
     const name = restoreTargetDb.trim()
     if (name && databases.includes(name)) {
-      getDatabaseConflicts(name, selectedRepo)
+      getDatabaseConflicts(name, dbRepo)
         .then((conflict) => {
           setDbConflict(conflict)
           if (conflict.scheduledForDeletionBy && conflict.expiresAt) {
@@ -276,8 +317,8 @@ export default function NewContainerModal({ open, onClose, onCreated }: Props) {
         })
         .catch(() => setDbConflict(null))
     }
-    // selectedRepo/databases: a repo switch or list refresh invalidates the lookup
-  }, [restoreTargetDb, dbMode, selectedRepo, databases])
+    // dbRepo/databases: a repo switch or list refresh invalidates the lookup
+  }, [restoreTargetDb, dbMode, dbRepo, databases])
 
   function addEnvVar() {
     setEnvVars([...envVars, { key: '', value: '' }])
@@ -306,7 +347,7 @@ export default function NewContainerModal({ open, onClose, onCreated }: Props) {
       }
     }
     if (dbName) {
-      getDatabaseConflicts(dbName, selectedRepo)
+      getDatabaseConflicts(dbName, dbRepo)
         .then((conflict) => {
           setDbConflict(conflict)
           if (conflict.scheduledForDeletionBy && conflict.expiresAt) {
@@ -381,6 +422,9 @@ export default function NewContainerModal({ open, onClose, onCreated }: Props) {
     setDatabases([])
     setSelectedDb(null)
     setDbEnvVar(null)
+    setDbSources([])
+    setDbSource('')
+    setOwnDbEnvVar(null)
     setDeleteDbOnExpiration(false)
     setDbConflict(null)
     setSelectedDump(null)
@@ -477,6 +521,7 @@ export default function NewContainerModal({ open, onClose, onCreated }: Props) {
         expiresAt: expirationEnabled && expiresAt ? expiresAt.format('YYYY-MM-DDTHH:mm:ss') : null,
         memoryMb: parsedMemory && !isNaN(parsedMemory) ? parsedMemory : null,
         databaseName: activeDbName || null,
+        databaseRepository: borrowingDb && activeDbName ? dbSource : null,
         deleteDatabaseOnExpiration: shouldDeleteDb,
         dumpId: dbMode === 'restore' && selectedDump ? selectedDump.id : null,
         snapshotId: dbMode === 'restore' && selectedSnapshot ? selectedSnapshot.id : null,
@@ -646,10 +691,34 @@ export default function NewContainerModal({ open, onClose, onCreated }: Props) {
             </Box>
 
             {/* Database */}
-            {dbEnabled && (
+            {(dbEnabled || dbSources.length > 0) && (
               <Box sx={sectionSx}>
               <Grid container spacing={2}>
-                {dumpFeatureEnabled && (
+                {dbSources.length > 0 && (
+                  <Grid size={{ xs: 12, md: 6 }}>
+                    <TextField
+                      select
+                      fullWidth
+                      label={t('newContainer.databaseSource')}
+                      value={dbSource}
+                      onChange={(e) => setDbSource(e.target.value)}
+                      size="small"
+                    >
+                      <MenuItem value="">{t('newContainer.databaseSourceOwn', { repository: selectedRepo })}</MenuItem>
+                      {dbSources.map((r) => (
+                        <MenuItem key={r} value={r}>{r}</MenuItem>
+                      ))}
+                    </TextField>
+                  </Grid>
+                )}
+                {borrowingDb && (
+                  <Grid size={{ xs: 12 }}>
+                    <Alert severity="warning" variant="outlined">
+                      <span dangerouslySetInnerHTML={{ __html: t('newContainer.databaseSourceWarning', { source: escapeHtml(dbSource), repository: escapeHtml(selectedRepo) }) }} />
+                    </Alert>
+                  </Grid>
+                )}
+                {dbEnabled && dumpFeatureEnabled && (
                   <Grid size={{ xs: 12 }}>
                     <ToggleButtonGroup
                       value={dbMode}
@@ -663,7 +732,7 @@ export default function NewContainerModal({ open, onClose, onCreated }: Props) {
                   </Grid>
                 )}
 
-                {dbMode === 'existing' && (
+                {dbEnabled && dbMode === 'existing' && (
                   <>
                     <Grid size={{ xs: 12, md: 6 }}>
                       <Autocomplete
@@ -785,7 +854,7 @@ export default function NewContainerModal({ open, onClose, onCreated }: Props) {
                   </>
                 )}
 
-                {dbMode === 'restore' && (
+                {dbEnabled && dbMode === 'restore' && (
                   <>
                     <Grid size={{ xs: 12 }}>
                       {(selectedDump || selectedSnapshot) ? (

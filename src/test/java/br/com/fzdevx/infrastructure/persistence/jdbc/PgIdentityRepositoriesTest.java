@@ -34,6 +34,9 @@ class PgIdentityRepositoriesTest {
     @Inject
     PgRoleRepository roles;
 
+    @Inject
+    PgExpirationRepository expirations;
+
     private static String unique(String prefix) {
         return prefix + "-" + UUID.randomUUID().toString().substring(0, 8);
     }
@@ -50,12 +53,38 @@ class PgIdentityRepositoriesTest {
         assertEquals(List.of("role-1", "role-2"), loaded.getRoleIds());
         assertEquals(List.of("t1"), loaded.getTenantIds());
         assertTrue(loaded.isEnabled());
+        // the cross-repository grant is off unless an admin switches it on
+        assertFalse(loaded.isCrossRepositoryDatabase());
+        users.update(user.getId(), stored -> stored.setCrossRepositoryDatabase(true));
+        assertTrue(users.findById(user.getId()).orElseThrow().isCrossRepositoryDatabase());
 
         // case-insensitive lookup
         assertTrue(users.findByUsername(user.getUsername().toUpperCase()).isPresent());
 
         users.delete(user.getId());
         assertTrue(users.findById(user.getId()).isEmpty());
+    }
+
+    @Test
+    void expiration_keepsWhichServerHoldsABorrowedDatabase() {
+        String shortId = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        var borrowed = new br.com.fzdevx.domain.model.ContainerExpiration(
+                shortId, shortId + "full", java.time.Instant.now().plusSeconds(3600), "myapp", "mydb", true);
+        borrowed.setDatabaseRepository("myapp-qa");
+        expirations.save(borrowed);
+        try {
+            var loaded = expirations.findByContainerId(shortId).orElseThrow();
+            assertEquals("myapp", loaded.getRepository());
+            assertEquals("myapp-qa", loaded.getDatabaseRepository());
+            assertEquals("myapp-qa", loaded.databaseRepositoryOrOwn());
+
+            // an ordinary row keeps NULL, which still means "its own server"
+            loaded.setDatabaseRepository(null);
+            expirations.save(loaded);
+            assertEquals("myapp", expirations.findByContainerId(shortId).orElseThrow().databaseRepositoryOrOwn());
+        } finally {
+            expirations.delete(shortId);
+        }
     }
 
     @Test

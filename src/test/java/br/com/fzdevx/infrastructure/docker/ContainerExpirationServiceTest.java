@@ -473,6 +473,35 @@ class ContainerExpirationServiceTest {
     }
 
     @Test
+    void dropOnExpiration_borrowedDatabase_isDroppedOnTheServerThatHoldsIt() {
+        ContainerExpiration expiration = armedExpiration();
+        expiration.setDatabaseRepository("repo-qa");
+        when(expirationRepository.findByContainerId("abc123def4")).thenReturn(Optional.of(expiration));
+        when(databaseService.isDeletionOnExpirationEnabled()).thenReturn(true);
+        when(databaseService.hasDatabaseConfig("repo-qa")).thenReturn(true);
+        when(managedDatabaseRepository.find("repo-qa", "mydb")).thenReturn(Optional.empty());
+
+        service.dropDatabaseIfConfigured(expiration);
+
+        verify(databaseService).dropDatabase("repo-qa", "mydb");
+        // the image repository's server may hold a same-named database: never touch it
+        verify(databaseService, never()).dropDatabase(eq("repo"), any());
+    }
+
+    @Test
+    void saveMetadata_storesTheDatabaseRepositoryOnlyWhenItDiffers() {
+        service.saveMetadata("abc123def4", "abc123def4full", "repo", "repo", "mydb", null);
+        service.saveMetadata("abc123def5", "abc123def5full", "repo", "repo-qa", "mydb", null);
+
+        ArgumentCaptor<ContainerExpiration> captor = ArgumentCaptor.forClass(ContainerExpiration.class);
+        verify(expirationRepository, times(2)).save(captor.capture());
+        assertNull(captor.getAllValues().get(0).getDatabaseRepository());
+        assertEquals("repo", captor.getAllValues().get(0).databaseRepositoryOrOwn());
+        assertEquals("repo-qa", captor.getAllValues().get(1).getDatabaseRepository());
+        assertEquals("repo-qa", captor.getAllValues().get(1).databaseRepositoryOrOwn());
+    }
+
+    @Test
     void dropOnExpiration_legacyRecordWithoutArmer_auditsWithoutTheField() {
         ContainerExpiration expiration = armedExpiration();
         expiration.setDeletionArmedBy(null);

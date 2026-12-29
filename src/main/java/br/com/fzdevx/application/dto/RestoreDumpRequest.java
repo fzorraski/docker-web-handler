@@ -17,6 +17,20 @@ public class RestoreDumpRequest {
     public String getRepository() { return repository; }
     public void setRepository(String repository) { this.repository = repository; }
 
+    /**
+     * Repository whose migration API supplies the scripts, when it is not the
+     * one being restored into (a container borrowing another repository's
+     * database migrates it for its own image). Blank means {@link #repository}.
+     */
+    private String migrationRepository;
+
+    public String getMigrationRepository() { return migrationRepository; }
+    public void setMigrationRepository(String migrationRepository) { this.migrationRepository = migrationRepository; }
+
+    public String migrationRepositoryOrOwn() {
+        return migrationRepository == null || migrationRepository.isBlank() ? repository : migrationRepository;
+    }
+
     public String getTargetDatabase() { return targetDatabase; }
     public void setTargetDatabase(String targetDatabase) { this.targetDatabase = targetDatabase; }
 

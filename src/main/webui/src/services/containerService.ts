@@ -129,6 +129,15 @@ export async function getRepositoryDatabases(repository: string): Promise<ApiRes
   return handleResponse(res)
 }
 
+/**
+ * Other repositories whose databases the current user may attach to a container
+ * of `repository`. Empty when the user was not granted that, or none is configured.
+ */
+export async function getDatabaseSources(repository: string): Promise<{ sources: string[]; dbEnvVar?: string }> {
+  const res = await fetchWithAuth(API + 'database-sources?repository=' + encodeURIComponent(repository))
+  return handleResponse(res)
+}
+
 export async function isMigrationEnabled(): Promise<boolean> {
   const res = await fetchWithAuth(API + 'migration-enabled')
   return handleResponse(res)

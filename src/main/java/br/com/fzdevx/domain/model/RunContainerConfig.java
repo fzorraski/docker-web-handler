@@ -19,6 +19,13 @@ public class RunContainerConfig {
 
     private String databaseName;
 
+    /**
+     * Repository whose PostgreSQL server holds {@link #databaseName}, when the
+     * database is borrowed from another repository. Blank means the image
+     * repository's own server, which is every config written before this existed.
+     */
+    private String databaseRepository;
+
     private boolean deleteDatabaseOnExpiration;
 
     private String dumpId;
@@ -35,6 +42,28 @@ public class RunContainerConfig {
 
     public void setRepository(String repository) {
         this.repository = repository;
+    }
+
+    public String getDatabaseRepository() {
+        return databaseRepository;
+    }
+
+    public void setDatabaseRepository(String databaseRepository) {
+        this.databaseRepository = databaseRepository;
+    }
+
+    /**
+     * The repository every database operation of this run goes to. Not a bean
+     * property on purpose: it must not be written into a schedule's stored config.
+     */
+    public String databaseRepositoryOrOwn() {
+        return databaseRepository == null || databaseRepository.isBlank() ? repository : databaseRepository;
+    }
+
+    /** Whether the database lives on another repository's server. */
+    public boolean borrowsDatabase() {
+        return databaseRepository != null && !databaseRepository.isBlank()
+                && !databaseRepository.equals(repository);
     }
 
     public String getTag() {
@@ -194,6 +223,7 @@ public class RunContainerConfig {
         c.expiresAt = this.expiresAt;
         c.memoryMb = this.memoryMb;
         c.databaseName = this.databaseName;
+        c.databaseRepository = this.databaseRepository;
         c.deleteDatabaseOnExpiration = this.deleteDatabaseOnExpiration;
         c.dumpId = this.dumpId;
         c.createDatabase = this.createDatabase;

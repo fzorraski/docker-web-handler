@@ -12,7 +12,8 @@ import java.util.Objects;
 /** Public view of a user - never exposes the password hash. */
 public record UserResponse(String id, String username, List<String> roleIds, List<String> roleNames,
                            List<String> tenantIds, List<String> tenantNames,
-                           boolean enabled, Instant createdAt, Instant lastLoginAt) {
+                           boolean enabled, Instant createdAt, Instant lastLoginAt,
+                           boolean crossRepositoryDatabase) {
 
     public static UserResponse of(User user, Map<String, Role> rolesById, Map<String, Tenant> tenantsById) {
         List<String> roleNames = user.getRoleIds().stream()
@@ -28,6 +29,7 @@ public record UserResponse(String id, String username, List<String> roleIds, Lis
         return new UserResponse(user.getId(), user.getUsername(),
                 List.copyOf(user.getRoleIds()), roleNames,
                 List.copyOf(user.getTenantIds()), tenantNames,
-                user.isEnabled(), user.getCreatedAt(), user.getLastLoginAt());
+                user.isEnabled(), user.getCreatedAt(), user.getLastLoginAt(),
+                user.isCrossRepositoryDatabase());
     }
 }

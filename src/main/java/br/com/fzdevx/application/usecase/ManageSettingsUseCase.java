@@ -23,6 +23,9 @@ public class ManageSettingsUseCase {
     /** Log analyses kept in memory at once: each one holds its lines and events. */
     private static final int MAX_LOG_ANALYSES = 50;
 
+    /** Upload size of one log file, in MB: under the 5 GB the whole request may carry. */
+    private static final int MAX_LOG_FILE_SIZE_MB = 5_000;
+
     @Inject
     SettingsRepository settingsRepository;
 
@@ -107,6 +110,8 @@ public class ManageSettingsUseCase {
                     settings.setLogAnalyzerWildflyRequestPerThread(asBoolean(key, value));
             case "logAnalyzerMaxAnalyses" ->
                     settings.setLogAnalyzerMaxAnalyses(asInteger(key, value, MIN_INT_VALUE, MAX_LOG_ANALYSES));
+            case "logAnalyzerMaxFileSizeMb" ->
+                    settings.setLogAnalyzerMaxFileSizeMb(asInteger(key, value, MIN_INT_VALUE, MAX_LOG_FILE_SIZE_MB));
             // 0 = no limit, as in application.properties
             case "logAnalyzerScreenMetricsMaxEvents" ->
                     settings.setLogAnalyzerScreenMetricsMaxEvents(asInteger(key, value, 0, MAX_ANALYSIS_EVENTS));

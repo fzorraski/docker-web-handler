@@ -14,6 +14,8 @@ export interface AppUser {
   tenantIds: string[]
   tenantNames: string[]
   enabled: boolean
+  /** may attach a container to a database on another repository's server */
+  crossRepositoryDatabase?: boolean
   createdAt: string | null
   lastLoginAt: string | null
 }
@@ -23,7 +25,7 @@ export async function listUsers(): Promise<AppUser[]> {
   return handleJsonResponse(res)
 }
 
-export async function createUser(request: { username: string; password: string; roleIds: string[]; tenantIds?: string[] }): Promise<AppUser> {
+export async function createUser(request: { username: string; password: string; roleIds: string[]; tenantIds?: string[]; crossRepositoryDatabase?: boolean }): Promise<AppUser> {
   const res = await fetchWithAuth(API, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -32,7 +34,7 @@ export async function createUser(request: { username: string; password: string; 
   return handleJsonResponse(res)
 }
 
-export async function updateUser(id: string, request: { roleIds?: string[]; tenantIds?: string[]; enabled?: boolean }): Promise<AppUser> {
+export async function updateUser(id: string, request: { roleIds?: string[]; tenantIds?: string[]; enabled?: boolean; crossRepositoryDatabase?: boolean }): Promise<AppUser> {
   const res = await fetchWithAuth(`${API}/${encodeURIComponent(id)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },

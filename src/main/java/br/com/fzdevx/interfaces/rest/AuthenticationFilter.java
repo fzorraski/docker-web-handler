@@ -135,6 +135,7 @@ public class AuthenticationFilter implements ContainerRequestFilter, ContainerRe
             // LinkedHashSet keeps membership order - the first tenant is the creation default
             currentUser.set(user.userId(), user.username(), user.permissions(),
                     new java.util.LinkedHashSet<>(user.tenantIds()));
+            currentUser.setCrossRepositoryDatabase(user.crossRepositoryDatabase());
             MDC.put(MDC_USER_KEY, user.username());
         } else if (!sessionManager.validateAndTouch(sessionCookie.getValue())) {
             abort(requestContext, 401, "UNAUTHORIZED", "Authentication required.");

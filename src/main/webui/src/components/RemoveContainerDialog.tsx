@@ -59,7 +59,7 @@ export default function RemoveContainerDialog({ open, container, dbDeletionEnabl
       setDeleteDb(false)
       setPassword('')
       setError('')
-      getDatabaseConflicts(container.databaseName, container.repository)
+      getDatabaseConflicts(container.databaseName, container.databaseRepository ?? container.repository)
         .then(setDbConflict)
         .catch(() => setDbConflict(null))
     } else {

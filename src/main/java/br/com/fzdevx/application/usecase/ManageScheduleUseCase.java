@@ -54,6 +54,9 @@ public class ManageScheduleUseCase {
     @Inject
     br.com.fzdevx.infrastructure.config.DatabaseDeletionPolicy deletionPolicy;
 
+    @Inject
+    br.com.fzdevx.infrastructure.config.DatabaseSourcePolicy databaseSourcePolicy;
+
     public ContainerSchedule createAndSchedule(CreateScheduleRequest request) {
         ContainerSchedule schedule = create(request);
         schedulingService.scheduleNext(schedule);
@@ -268,6 +271,9 @@ public class ManageScheduleUseCase {
             // reach the docker label without the unknown-tenant check
             request.getCreateConfig().setTenantId(schedule.getTenantId());
             request.getCreateConfig().setSharedWithTenants(schedule.getSharedWithTenants());
+            // server-side only (CI sets it in code): applied after the tenant, creator and
+            // database-repository labels, so a client-sent map would overwrite them
+            request.getCreateConfig().setExtraLabels(null);
             schedule.setCreateConfig(request.getCreateConfig());
         }
 
@@ -361,6 +367,9 @@ public class ManageScheduleUseCase {
             // config edits; overwriting also discards any smuggled shared list
             request.getCreateConfig().setTenantId(schedule.getTenantId());
             request.getCreateConfig().setSharedWithTenants(schedule.getSharedWithTenants());
+            // server-side only (CI sets it in code): applied after the tenant, creator and
+            // database-repository labels, so a client-sent map would overwrite them
+            request.getCreateConfig().setExtraLabels(null);
             schedule.setCreateConfig(request.getCreateConfig());
         }
     }
@@ -475,12 +484,34 @@ public class ManageScheduleUseCase {
     }
 
     /**
+     * Refuses a CREATE config that borrows another repository's database unless
+     * the caller may: the source is on the admin's allowlist, the caller holds
+     * the per-user grant and their tenants are entitled to it. Checked when the
+     * schedule is written, because the worker thread that runs it has no caller.
+     */
+    private void guardDatabaseSource(br.com.fzdevx.domain.model.RunContainerConfig createConfig) {
+        if (createConfig == null || !createConfig.borrowsDatabase()) {
+            return;
+        }
+        if (createConfig.getDatabaseName() == null || createConfig.getDatabaseName().isBlank()) {
+            // nothing is borrowed without a database; do not store a dangling source
+            createConfig.setDatabaseRepository(null);
+            return;
+        }
+        InputValidator.validateRepository(createConfig.getDatabaseRepository())
+                .ifPresent(error -> { throw new InvalidInputException(error); });
+        databaseSourcePolicy.refusal(createConfig.getRepository(), createConfig.getDatabaseRepository())
+                .ifPresent(reason -> { throw new br.com.fzdevx.domain.exception.AccessDeniedException(reason); });
+    }
+
+    /**
      * Refuses a CREATE config that arms database deletion unless the caller may
      * delete the target database (full permission, own database, or a database
      * this config itself creates). Runs at schedule write time - execution
      * happens on a worker thread where the policy has no identity to check.
      */
     private void guardArmedDeletion(br.com.fzdevx.domain.model.RunContainerConfig createConfig) {
+        guardDatabaseSource(createConfig);
         if (createConfig == null || !createConfig.isDeleteDatabaseOnExpiration()) {
             return;
         }
@@ -488,7 +519,7 @@ public class ManageScheduleUseCase {
                 || createConfig.getDatabaseName().isBlank()) {
             throw new InvalidInputException("Database deletion on expiration requires a database.");
         }
-        if (!deletionPolicy.canArmDeletion(createConfig.getRepository(), createConfig.getDatabaseName(),
+        if (!deletionPolicy.canArmDeletion(createConfig.databaseRepositoryOrOwn(), createConfig.getDatabaseName(),
                 createConfig.isCreateDatabase())) {
             throw new br.com.fzdevx.domain.exception.AccessDeniedException(
                     "You can only delete databases you created.");

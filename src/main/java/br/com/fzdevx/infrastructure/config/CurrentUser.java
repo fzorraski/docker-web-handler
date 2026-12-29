@@ -19,6 +19,7 @@ public class CurrentUser {
     private Set<String> tenantIds = Set.of();
     private boolean rbacActive;
     private String serviceActor;
+    private boolean crossRepositoryDatabase;
 
     public void set(String userId, String username, Set<Permission> permissions) {
         set(userId, username, permissions, Set.of());
@@ -55,12 +56,26 @@ public class CurrentUser {
         if (rbacActive) {
             copy.set(userId, username, permissions, tenantIds);
         }
+        copy.crossRepositoryDatabase = crossRepositoryDatabase;
         copy.serviceActor = serviceActor;
         return copy;
     }
 
     public boolean hasPermission(Permission permission) {
         return !rbacActive || permissions.contains(permission);
+    }
+
+    public void setCrossRepositoryDatabase(boolean crossRepositoryDatabase) {
+        this.crossRepositoryDatabase = crossRepositoryDatabase;
+    }
+
+    /**
+     * Whether the caller may use a database from another repository's server.
+     * A per-user grant rather than a role permission; with RBAC off there are no
+     * users to grant it to, so the admin's source allowlist is the only gate.
+     */
+    public boolean canUseCrossRepositoryDatabase() {
+        return !rbacActive || crossRepositoryDatabase;
     }
 
     public boolean isRbacActive() {

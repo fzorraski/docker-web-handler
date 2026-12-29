@@ -24,6 +24,7 @@ import com.github.dockerjava.core.command.PullImageResultCallback;
 import org.eclipse.microprofile.config.Config;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import br.com.fzdevx.domain.shared.Constants;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -39,6 +40,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -73,6 +75,10 @@ class RunContainerUseCaseTest {
     @Mock br.com.fzdevx.infrastructure.config.ActorResolver actorResolver;
     @Mock br.com.fzdevx.application.port.ManagedDatabaseRepository managedDatabaseRepository;
     @Mock br.com.fzdevx.infrastructure.config.DatabaseDeletionPolicy deletionPolicy;
+    @Mock br.com.fzdevx.infrastructure.config.DatabaseSourcePolicy databaseSourcePolicy;
+
+    /** The create command of {@link #stubHappyPath()}, for asserting env and labels. */
+    private CreateContainerCmd happyPathCreateCmd;
 
     @InjectMocks
     RunContainerUseCase useCase;
@@ -85,6 +91,8 @@ class RunContainerUseCaseTest {
         useCase.tenantEntitlements = br.com.fzdevx.infrastructure.config.TestTenantEntitlements.passthrough();
         // the arming gate defaults open here; the dedicated gate tests close it
         lenient().when(deletionPolicy.canArmDeletion(any(), any(), anyBoolean())).thenReturn(true);
+        lenient().when(deletionPolicy.overwriteVerdict(any(), any())).thenReturn(
+                br.com.fzdevx.infrastructure.config.DatabaseDeletionPolicy.OverwriteVerdict.ALLOWED);
         java.lang.reflect.Field maxMbField = RunContainerUseCase.class.getDeclaredField("memoryLimitMaxMb");
         maxMbField.setAccessible(true);
         maxMbField.setLong(useCase, 65536L);
@@ -105,7 +113,7 @@ class RunContainerUseCaseTest {
 
         useCase.execute(req, events::add);
 
-        verify(expirationService).schedule(any(), any(), any(), any(), eq("mydb"),
+        verify(expirationService).schedule(any(), any(), any(), any(), isNull(), eq("mydb"),
                 eq(true), eq("alice"), any());
     }
 
@@ -121,8 +129,171 @@ class RunContainerUseCaseTest {
 
         useCase.execute(req, events::add);
 
-        verify(expirationService).schedule(any(), any(), any(), any(), eq("mydb"),
+        verify(expirationService).schedule(any(), any(), any(), any(), isNull(), eq("mydb"),
                 eq(true), eq("alice"), any());
+    }
+
+    // ---- database borrowed from another repository's server ----
+
+    private static final String SOURCE = "myrepo-qa";
+
+    private RunContainerRequest borrowingRequest() {
+        var req = validRequest();
+        req.setDatabaseName("mydb");
+        req.setDatabaseRepository(SOURCE);
+        return req;
+    }
+
+    @Test
+    void borrowedDatabase_restoreGoesToTheSourceServer_scriptsStayWithTheImage() {
+        stubHappyPath();
+        when(restoreDumpUseCase.execute(any(), any())).thenReturn(true);
+        var req = borrowingRequest();
+        req.setDumpId("123e4567-e89b-12d3-a456-426614174000");
+
+        useCase.execute(req, events::add);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(br.com.fzdevx.application.dto.RestoreDumpRequest.class);
+        verify(restoreDumpUseCase).execute(captor.capture(), any());
+        // target server, lock, overwrite rules and post-restore scripts: the source's
+        assertEquals(SOURCE, captor.getValue().getRepository());
+        // migration scripts follow the application being started
+        assertEquals(REPO, captor.getValue().migrationRepositoryOrOwn());
+        assertTrue(hasEvent(EventType.SUCCESS));
+    }
+
+    private RunContainerRequest manualMigrationOnBorrowedDatabase() {
+        stubHappyPath();
+        when(migrationService.isEnabled()).thenReturn(true);
+        var req = borrowingRequest();
+        req.setMigrationMode("MANUAL");
+        req.setMigrationSql("DROP SCHEMA public CASCADE");
+        req.setOperationsPasswordValidated(true);
+        return req;
+    }
+
+    @Test
+    void manualMigrationOnExistingDatabase_refusedWhenProtected_checkedOnTheServerThatHoldsIt() {
+        var req = manualMigrationOnBorrowedDatabase();
+        when(deletionPolicy.overwriteVerdict(SOURCE, "mydb")).thenReturn(
+                br.com.fzdevx.infrastructure.config.DatabaseDeletionPolicy.OverwriteVerdict.PROTECTED);
+
+        useCase.execute(req, events::add);
+
+        assertHasError("Running Migration", "is protected");
+        verify(migrationService, never()).orchestrateMigration(any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void manualMigrationOnExistingDatabase_refusedForADatabaseOfSomeoneElse() {
+        var req = manualMigrationOnBorrowedDatabase();
+        when(deletionPolicy.overwriteVerdict(SOURCE, "mydb")).thenReturn(
+                br.com.fzdevx.infrastructure.config.DatabaseDeletionPolicy.OverwriteVerdict.NOT_OWNER);
+
+        useCase.execute(req, events::add);
+
+        assertHasError("Running Migration", "databases you created");
+        verify(migrationService, never()).orchestrateMigration(any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void manualMigrationOnExistingDatabase_runsWhenTheCallerMayOverwriteIt() {
+        var req = manualMigrationOnBorrowedDatabase();
+        when(migrationService.orchestrateMigration(any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any())).thenReturn(true);
+
+        useCase.execute(req, events::add);
+
+        verify(deletionPolicy).overwriteVerdict(SOURCE, "mydb");
+        verify(migrationService).orchestrateMigration(eq("MANUAL"), any(), any(), any(), eq(REPO), eq(SOURCE),
+                eq("mydb"), any(), any(), any(), any());
+    }
+
+    @Test
+    void borrowedDatabase_expirationAndUsageNameTheSourceRepository() {
+        stubHappyPath();
+        when(actorResolver.usernameOrSystem()).thenReturn("alice");
+        var req = borrowingRequest();
+        req.setDeleteDatabaseOnExpiration(true);
+        req.setOperationsPasswordValidated(true);
+        req.setExpiresAt("2099-12-31T23:59:59");
+
+        useCase.execute(req, events::add);
+
+        // the arming rule is asked about the database where it actually lives
+        verify(deletionPolicy).canArmDeletion(SOURCE, "mydb", false);
+        verify(expirationService).schedule(any(), any(), any(), eq(REPO), eq(SOURCE), eq("mydb"),
+                eq(true), eq("alice"), any());
+        verify(usageTracker).markUsed(SOURCE, "mydb");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void borrowedDatabase_connectionEnvWinsOverUserAndHiddenEnv_andTheNameIsForced() {
+        stubHappyPath();
+        when(config.getOptionalValue("repository.hidden-env." + REPO, String.class))
+                .thenReturn(Optional.of("DB_HOST=dev-pg,SECRET=x"));
+        when(databaseSourcePolicy.connectionEnv(SOURCE)).thenReturn(Map.of("DB_HOST", "qa-pg"));
+        when(databaseService.getDbEnvVar(REPO)).thenReturn(Optional.of("DB_NAME"));
+        var req = borrowingRequest();
+        req.setEnvVars(List.of("DB_HOST=user-pg", "DB_NAME=another", "FOO=bar"));
+
+        useCase.execute(req, events::add);
+
+        var env = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(happyPathCreateCmd).withEnv(env.capture());
+        List<String> vars = env.getValue();
+        assertTrue(vars.contains("DB_HOST=qa-pg"), vars.toString());
+        assertTrue(vars.contains("DB_NAME=mydb"), vars.toString());
+        assertTrue(vars.contains("SECRET=x"), vars.toString());
+        assertTrue(vars.contains("FOO=bar"), vars.toString());
+
+        var labels = org.mockito.ArgumentCaptor.forClass(Map.class);
+        verify(happyPathCreateCmd).withLabels(labels.capture());
+        assertEquals(SOURCE, labels.getValue().get(Constants.DATABASE_REPOSITORY_LABEL));
+        assertEquals(REPO, labels.getValue().get(Constants.REPOSITORY_LABEL));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void ownDatabase_keepsUserEnvAndStampsNoSourceLabel() {
+        stubHappyPath();
+        var req = validRequest();
+        req.setDatabaseName("mydb");
+        req.setEnvVars(List.of("DB_HOST=user-pg"));
+
+        useCase.execute(req, events::add);
+
+        var env = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(happyPathCreateCmd).withEnv(env.capture());
+        assertEquals(List.of("DB_HOST=user-pg"), env.getValue());
+        var labels = org.mockito.ArgumentCaptor.forClass(Map.class);
+        verify(happyPathCreateCmd).withLabels(labels.capture());
+        assertFalse(labels.getValue().containsKey(Constants.DATABASE_REPOSITORY_LABEL));
+        verify(databaseSourcePolicy, never()).refusal(any(), any());
+    }
+
+    @Test
+    void borrowedDatabase_refused_stopsBeforeAnythingIsPulledOrCreated() {
+        when(databaseSourcePolicy.refusal(REPO, SOURCE))
+                .thenReturn(Optional.of("You are not allowed to use databases from another repository."));
+
+        useCase.execute(borrowingRequest(), events::add);
+
+        assertLastEventError("Validating", "not allowed to use databases");
+        verifyNoInteractions(dockerClient, restoreDumpUseCase, expirationService);
+    }
+
+    @Test
+    void borrowedSource_withoutADatabase_isRejected() {
+        var req = validRequest();
+        req.setDatabaseRepository(SOURCE);
+
+        useCase.execute(req, events::add);
+
+        assertLastEventError("Validating", "A database is required");
     }
 
     // ---- helpers ----
@@ -152,6 +323,7 @@ class RunContainerUseCaseTest {
 
         CreateContainerCmd createCmd = mock(CreateContainerCmd.class);
         when(dockerClient.createContainerCmd(IMAGE_REF)).thenReturn(createCmd);
+        happyPathCreateCmd = createCmd;
         CreateContainerResponse response = mock(CreateContainerResponse.class);
         when(response.getId()).thenReturn(CONTAINER_ID);
         when(createCmd.exec()).thenReturn(response);

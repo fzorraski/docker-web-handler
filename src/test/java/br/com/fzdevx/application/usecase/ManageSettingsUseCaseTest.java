@@ -46,6 +46,7 @@ class ManageSettingsUseCaseTest {
         setField(service, "logAnalyzerEnabledDefault", false);
         setField(service, "logAnalyzerWildflyRequestPerThreadDefault", true);
         setField(service, "logAnalyzerMaxAnalysesDefault", 5);
+        setField(service, "logAnalyzerMaxFileSizeMbDefault", 500);
         setField(service, "logAnalyzerScreenMetricsMaxEventsDefault", 15_000);
         setField(service, "logAnalyzerHttpErrorsMaxEventsDefault", 50_000);
         setField(service, "logAnalyzerContentionMaxEventsDefault", 50_000);
@@ -218,6 +219,23 @@ class ManageSettingsUseCaseTest {
         assertThrows(InvalidInputException.class, () -> useCase.update(Map.of("logAnalyzerMaxAnalyses", 51)));
         useCase.update(Map.of("logAnalyzerMaxAnalyses", 50));
         assertEquals(50, service.getLogAnalyzerMaxAnalyses());
+    }
+
+    @Test
+    void logAnalyzerMaxFileSizeMb_overrideResetAndRange() {
+        assertEquals(500, service.getLogAnalyzerMaxFileSizeMb());
+
+        useCase.update(Map.of("logAnalyzerMaxFileSizeMb", 2_000));
+        assertEquals(2_000, service.getLogAnalyzerMaxFileSizeMb());
+
+        useCase.reset("logAnalyzerMaxFileSizeMb");
+        assertEquals(500, service.getLogAnalyzerMaxFileSizeMb());
+
+        // one file can never be larger than the 5 GB a whole request may carry
+        assertThrows(InvalidInputException.class, () -> useCase.update(Map.of("logAnalyzerMaxFileSizeMb", 0)));
+        assertThrows(InvalidInputException.class, () -> useCase.update(Map.of("logAnalyzerMaxFileSizeMb", 5_001)));
+        useCase.update(Map.of("logAnalyzerMaxFileSizeMb", 5_000));
+        assertEquals(5_000, service.getLogAnalyzerMaxFileSizeMb());
     }
 
     @Test

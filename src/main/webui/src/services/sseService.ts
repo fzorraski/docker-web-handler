@@ -50,6 +50,8 @@ export async function prepareRunContainer(body: {
   expiresAt?: string | null
   memoryMb?: number | null
   databaseName?: string | null
+  /** Repository whose server holds the database, when it is not `repository`'s own. */
+  databaseRepository?: string | null
   deleteDatabaseOnExpiration?: boolean
   dumpId?: string | null
   snapshotId?: string | null

@@ -74,6 +74,9 @@ public class RuntimeSettingsService {
     @ConfigProperty(name = "log.analyzer.max-files", defaultValue = "5")
     int logAnalyzerMaxAnalysesDefault;
 
+    @ConfigProperty(name = "log.analyzer.max-file-size-mb", defaultValue = "500")
+    int logAnalyzerMaxFileSizeMbDefault;
+
     @ConfigProperty(name = "log.analyzer.screen-metrics.max-events", defaultValue = "15000")
     int logAnalyzerScreenMetricsMaxEventsDefault;
 
@@ -214,6 +217,15 @@ public class RuntimeSettingsService {
     }
 
     /**
+     * Largest log file accepted in an upload, in MB. Per file: an analysis of several files may
+     * be larger, up to the request cap ({@code quarkus.http.limits.max-body-size}).
+     */
+    public int getLogAnalyzerMaxFileSizeMb() {
+        Integer override = overrides().getLogAnalyzerMaxFileSizeMb();
+        return override != null ? override : logAnalyzerMaxFileSizeMbDefault;
+    }
+
+    /**
      * Web-client screen events kept per analysis (0 = no limit). Like the two limits below, it is
      * read while an analysis is made: analyses already made keep what they were cut to.
      */
@@ -348,6 +360,9 @@ public class RuntimeSettingsService {
                 CATEGORY_LOG_ANALYZER, "logAnalyzerEnabled"));
         settings.add(entry("logAnalyzerMaxAnalyses", "integer", getLogAnalyzerMaxAnalyses(),
                 logAnalyzerMaxAnalysesDefault, overrides.getLogAnalyzerMaxAnalyses() != null,
+                CATEGORY_LOG_ANALYZER, "logAnalyzerEnabled"));
+        settings.add(entry("logAnalyzerMaxFileSizeMb", "integer", getLogAnalyzerMaxFileSizeMb(),
+                logAnalyzerMaxFileSizeMbDefault, overrides.getLogAnalyzerMaxFileSizeMb() != null,
                 CATEGORY_LOG_ANALYZER, "logAnalyzerEnabled"));
         settings.add(entry("logAnalyzerScreenMetricsMaxEvents", "integer", getLogAnalyzerScreenMetricsMaxEvents(),
                 logAnalyzerScreenMetricsMaxEventsDefault, overrides.getLogAnalyzerScreenMetricsMaxEvents() != null,

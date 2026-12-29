@@ -1193,6 +1193,11 @@ export default function ContainersPage() {
                         return (
                           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                             <Typography variant="body2">{c.databaseName}</Typography>
+                            {c.databaseRepository && (
+                              <Tooltip title={t('containers.dbFromRepository', { repository: c.databaseRepository })}>
+                                <Dns sx={{ fontSize: 16, color: 'warning.main' }} />
+                              </Tooltip>
+                            )}
                             {migration && (
                               <Tooltip title={
                                 (migration.mode === 'API' && migration.sourceVersion && migration.targetVersion
@@ -1571,7 +1576,8 @@ export default function ContainersPage() {
             actions.handleRemoveWithDatabase(
               removeDialogTarget.containerId,
               removeDialogTarget.names,
-              removeDialogTarget.repository,
+              // a borrowed database is dropped on the server that holds it
+              removeDialogTarget.databaseRepository ?? removeDialogTarget.repository,
               removeDialogTarget.databaseName,
               password,
             )

@@ -7,6 +7,8 @@ public class UpdateUserRequest {
     private List<String> roleIds;
     private List<String> tenantIds;
     private Boolean enabled;
+    /** Null leaves the grant as it is. */
+    private Boolean crossRepositoryDatabase;
 
     public List<String> getRoleIds() { return roleIds; }
     public void setRoleIds(List<String> roleIds) { this.roleIds = roleIds; }
@@ -16,4 +18,7 @@ public class UpdateUserRequest {
 
     public Boolean getEnabled() { return enabled; }
     public void setEnabled(Boolean enabled) { this.enabled = enabled; }
+
+    public Boolean getCrossRepositoryDatabase() { return crossRepositoryDatabase; }
+    public void setCrossRepositoryDatabase(Boolean crossRepositoryDatabase) { this.crossRepositoryDatabase = crossRepositoryDatabase; }
 }

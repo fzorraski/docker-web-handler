@@ -60,6 +60,7 @@ class PgLowRiskRepositoriesTest {
         settings.setTerminalMaxSessions(9);
         settings.setTerminalFileAttachmentEnabled(true);
         settings.setLogAnalyzerMaxAnalyses(12);
+        settings.setLogAnalyzerMaxFileSizeMb(2_000);
         settings.setLogAnalyzerScreenMetricsMaxEvents(250_000);
         settings.setLogAnalyzerHttpErrorsMaxEvents(0);
         settingsRepository.save(settings);
@@ -70,6 +71,7 @@ class PgLowRiskRepositoriesTest {
         assertEquals(true, loaded.getTerminalFileAttachmentEnabled());
         assertNull(loaded.getLogAnalyzerEnabled());
         assertEquals(12, loaded.getLogAnalyzerMaxAnalyses());
+        assertEquals(2_000, loaded.getLogAnalyzerMaxFileSizeMb());
         assertEquals(250_000, loaded.getLogAnalyzerScreenMetricsMaxEvents());
         assertEquals(0, loaded.getLogAnalyzerHttpErrorsMaxEvents());
         assertNull(loaded.getLogAnalyzerContentionMaxEvents());

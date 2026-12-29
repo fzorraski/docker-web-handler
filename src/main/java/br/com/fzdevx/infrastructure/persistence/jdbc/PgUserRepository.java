@@ -20,14 +20,14 @@ public class PgUserRepository implements UserRepository {
 
     private static final String SELECT = """
             SELECT id, username, password_hash, role_ids, tenant_ids, enabled,
-                   created_at, updated_at, last_login_at
+                   created_at, updated_at, last_login_at, cross_repository_database
             FROM app_user
             """;
 
     private static final String UPSERT = """
             INSERT INTO app_user (id, username, password_hash, role_ids, tenant_ids, enabled,
-                created_at, updated_at, last_login_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                created_at, updated_at, last_login_at, cross_repository_database)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET
                 username = EXCLUDED.username,
                 password_hash = EXCLUDED.password_hash,
@@ -36,7 +36,8 @@ public class PgUserRepository implements UserRepository {
                 enabled = EXCLUDED.enabled,
                 created_at = EXCLUDED.created_at,
                 updated_at = EXCLUDED.updated_at,
-                last_login_at = EXCLUDED.last_login_at
+                last_login_at = EXCLUDED.last_login_at,
+                cross_repository_database = EXCLUDED.cross_repository_database
             """;
 
     @Inject
@@ -94,7 +95,8 @@ public class PgUserRepository implements UserRepository {
         return new Object[]{
                 user.getId(), user.getUsername(), user.getPasswordHash(),
                 JdbcSupport.JsonbValue.of(user.getRoleIds()), JdbcSupport.JsonbValue.of(user.getTenantIds()),
-                user.isEnabled(), user.getCreatedAt(), user.getUpdatedAt(), user.getLastLoginAt()};
+                user.isEnabled(), user.getCreatedAt(), user.getUpdatedAt(), user.getLastLoginAt(),
+                user.isCrossRepositoryDatabase()};
     }
 
     private static User map(ResultSet rs) throws SQLException {
@@ -108,6 +110,7 @@ public class PgUserRepository implements UserRepository {
         user.setCreatedAt(JdbcSupport.instant(rs, "created_at"));
         user.setUpdatedAt(JdbcSupport.instant(rs, "updated_at"));
         user.setLastLoginAt(JdbcSupport.instant(rs, "last_login_at"));
+        user.setCrossRepositoryDatabase(rs.getBoolean("cross_repository_database"));
         return user;
     }
 }

@@ -79,6 +79,9 @@ public class ManageUsersUseCase {
         List<String> tenantIds = scoped()
                 ? scopedCreateTenants(request.getTenantIds())
                 : requireTenants(request.getTenantIds());
+        if (request.isCrossRepositoryDatabase()) {
+            guardCrossRepositoryGrant();
+        }
         if (userRepository.findByUsername(username).isPresent()) {
             throw new DuplicateEntityException("A user named '" + username + "' already exists.");
         }
@@ -86,9 +89,11 @@ public class ManageUsersUseCase {
         User user = new User(username, PasswordHasher.hash(request.getPassword()),
                 roles.stream().map(Role::getId).toList());
         user.setTenantIds(tenantIds);
+        user.setCrossRepositoryDatabase(request.isCrossRepositoryDatabase());
         userRepository.save(user);
         authorizationService.invalidateCache();
-        auditLogger.log("USER_CREATE", username, "roles=" + roleNames(roles));
+        auditLogger.log("USER_CREATE", username, "roles=" + roleNames(roles)
+                + (user.isCrossRepositoryDatabase() ? " crossRepositoryDatabase=true" : ""));
         return UserResponse.of(user, rolesById(), tenantsById());
     }
 
@@ -98,7 +103,9 @@ public class ManageUsersUseCase {
         guardTargetUser(user);
         // account-wide changes on a target with foreign memberships would leak into
         // the other tenant - a scoped admin may only edit such a user's memberships
-        if (request.getRoleIds() != null || request.getEnabled() != null) {
+        // the cross-repository grant follows the account into every tenant it belongs to
+        if (request.getRoleIds() != null || request.getEnabled() != null
+                || request.getCrossRepositoryDatabase() != null) {
             requireFullyScoped(user);
         }
 
@@ -117,6 +124,9 @@ public class ManageUsersUseCase {
         }
         if (request.getRoleIds() != null) {
             newRoles.forEach(this::guardRoleAssignment);
+        }
+        if (Boolean.TRUE.equals(request.getCrossRepositoryDatabase()) && !user.isCrossRepositoryDatabase()) {
+            guardCrossRepositoryGrant();
         }
         List<String> newRoleIds = request.getRoleIds() != null
                 ? newRoles.stream().map(Role::getId).toList()
@@ -140,6 +150,9 @@ public class ManageUsersUseCase {
             if (request.getEnabled() != null) {
                 stored.setEnabled(request.getEnabled());
             }
+            if (request.getCrossRepositoryDatabase() != null) {
+                stored.setCrossRepositoryDatabase(request.getCrossRepositoryDatabase());
+            }
             stored.setUpdatedAt(Instant.now());
         });
         if (!updated) {
@@ -151,7 +164,8 @@ public class ManageUsersUseCase {
         }
         User saved = requireUser(id);
         auditLogger.log("USER_UPDATE", saved.getUsername(),
-                "roles=" + roleNames(newRoles) + " enabled=" + saved.isEnabled());
+                "roles=" + roleNames(newRoles) + " enabled=" + saved.isEnabled()
+                        + " crossRepositoryDatabase=" + saved.isCrossRepositoryDatabase());
         return UserResponse.of(saved, rolesById(), tenantsById());
     }
 
@@ -281,6 +295,17 @@ public class ManageUsersUseCase {
         if (!holdsAllOf(role.getPermissions())) {
             throw new AccessDeniedException(
                     "You can only assign roles no stronger than your own.");
+        }
+    }
+
+    /**
+     * Same rule as roles: a tenant-scoped admin hands out only what they hold,
+     * so the grant cannot be self-assigned through user management.
+     */
+    private void guardCrossRepositoryGrant() {
+        if (scoped() && !currentUser.canUseCrossRepositoryDatabase()) {
+            throw new AccessDeniedException(
+                    "You can only grant the use of other repositories' databases if you hold it yourself.");
         }
     }
 

@@ -294,6 +294,56 @@ class ManageUsersUseCaseTest {
         assertTrue(users.stream().anyMatch(u -> u.roleNames().contains("SUPER_ADMIN")));
     }
 
+    // ---- per-user grant: databases from other repositories ----
+
+    @Test
+    void crossRepositoryDatabase_isOffByDefault_andSwitchedPerUser() {
+        User bob = new User("bob", "hash", BuiltInRoles.OPERATOR_ID);
+        userRepository.save(bob);
+        assertFalse(userRepository.findById(bob.getId()).orElseThrow().isCrossRepositoryDatabase());
+
+        UpdateUserRequest grant = new UpdateUserRequest();
+        grant.setCrossRepositoryDatabase(true);
+        assertTrue(useCase.update(bob.getId(), grant).crossRepositoryDatabase());
+        // the grant reaches the identity the request filter builds
+        assertTrue(authorizationService.resolve(bob.getId()).orElseThrow().crossRepositoryDatabase());
+
+        // an edit that does not mention it leaves it alone
+        UpdateUserRequest unrelated = new UpdateUserRequest();
+        unrelated.setEnabled(true);
+        assertTrue(useCase.update(bob.getId(), unrelated).crossRepositoryDatabase());
+
+        UpdateUserRequest revoke = new UpdateUserRequest();
+        revoke.setCrossRepositoryDatabase(false);
+        assertFalse(useCase.update(bob.getId(), revoke).crossRepositoryDatabase());
+    }
+
+    @Test
+    void crossRepositoryDatabase_scopedAdminCannotHandOutWhatTheyDoNotHold() {
+        setUpTenantScope();
+        User member = memberOf("supp-user", support.getId());
+        UpdateUserRequest grant = new UpdateUserRequest();
+        grant.setCrossRepositoryDatabase(true);
+
+        assertThrows(AccessDeniedException.class, () -> useCase.update(member.getId(), grant));
+        // including to themselves
+        assertThrows(AccessDeniedException.class, () -> useCase.update(supportAdmin.getId(), grant));
+
+        actor.setCrossRepositoryDatabase(true);
+        assertTrue(useCase.update(member.getId(), grant).crossRepositoryDatabase());
+    }
+
+    @Test
+    void crossRepositoryDatabase_isAccountWide_soASharedUserCannotBeGrantedByOneTenant() {
+        setUpTenantScope();
+        actor.setCrossRepositoryDatabase(true);
+        User shared = memberOf("shared", support.getId(), development.getId());
+        UpdateUserRequest grant = new UpdateUserRequest();
+        grant.setCrossRepositoryDatabase(true);
+
+        assertThrows(AccessDeniedException.class, () -> useCase.update(shared.getId(), grant));
+    }
+
     // ---- tenant-scoped admins ----
     // USERS_MANAGE without TENANTS_VIEW_ALL/SYSTEM_CONFIG only reaches the actor's tenants
 

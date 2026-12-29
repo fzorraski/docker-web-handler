@@ -163,6 +163,17 @@ public class DockerContainer {
         return repository;
     }
 
+    /** Set only when the database lives on another repository's server. */
+    private String databaseRepository;
+
+    public String getDatabaseRepository() {
+        return databaseRepository;
+    }
+
+    public void setDatabaseRepository(String databaseRepository) {
+        this.databaseRepository = databaseRepository;
+    }
+
     public void setRepository(String repository) {
         this.repository = repository;
     }

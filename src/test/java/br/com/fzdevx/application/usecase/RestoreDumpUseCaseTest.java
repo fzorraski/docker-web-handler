@@ -351,7 +351,7 @@ class RestoreDumpUseCaseTest {
         assertFalse(useCase.execute(request, events::add));
 
         verify(databaseService).dropDatabase("myapp", "mydb");
-        verify(migrationService, never()).orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+        verify(migrationService, never()).orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
         auditDetail("DATABASE_RESTORE_FAILED");
     }
 
@@ -390,9 +390,9 @@ class RestoreDumpUseCaseTest {
         stubRestoreLands();
         stubMandatoryScripts(true);
         when(migrationService.isEnabled()).thenReturn(true);
-        when(migrationService.orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(migrationService.orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenAnswer(inv -> {
-                    Consumer<ContainerEvent> sink = inv.getArgument(8);
+                    Consumer<ContainerEvent> sink = inv.getArgument(9);
                     sink.accept(ContainerEvent.error("Running Migration", "Migration failed: syntax error"));
                     return false;
                 });

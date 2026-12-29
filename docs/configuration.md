@@ -148,6 +148,45 @@ When a container maps port 8080 to host port 10000, the UI renders a clickable l
 
 Repositories with identical `pg-host` and `pg-port` share managed-database metadata (protection, creator, tenant, description) automatically; see [managed-databases.md](managed-databases.md#repositories-sharing-a-postgresql-server).
 
+### Databases from another repository
+
+A container's database normally lives on the PostgreSQL server of the repository
+its image comes from. These two properties let a container of one repository use
+a database on **another repository's server** (an existing database, or the
+target of a dump/snapshot restore). The feature is off until both are set.
+
+| Property | Description |
+|----------|-------------|
+| `repository.database-sources.<repo>` | Comma-separated repositories whose databases a container of `<repo>` may use. One-way: listing `b` for `a` does not let `b` use `a`. |
+| `repository.pg-connection-env.<source>` | Comma-separated `KEY=VALUE` env vars that point a container at `<source>`'s server (host, port, and user/password if they differ). Required for a repository to be offered as a source. |
+
+How it behaves:
+
+- **Who can use it.** With RBAC, a user needs the switch *Can use databases from
+  other repositories* (Admin → Users, off by default for everyone, admins
+  included) **and** a tenant entitled to the source's databases. Without RBAC the
+  allowlist above is the only gate. A user who does not qualify never sees the
+  option.
+- **Connection.** `pg-connection-env` is applied last, over the image
+  repository's `env-keys` and `hidden-env`, and the database name is forced into
+  the image repository's `pg-db-env-var` (the source's, if the image has none).
+  The values typed in the form for those variables are ignored.
+- **Everything about the database goes to the source**: listing, create, restore,
+  post-restore scripts, protection and ownership rules, delete on expiration, and
+  the managed-database record. Migration scripts still come from the **image**
+  repository's migration API, because they follow the application being started.
+- **Schedules.** A CREATE schedule may borrow a database; the creator is checked
+  when the schedule is saved, and the allowlist again each time it runs.
+
+```properties
+# containers of myapp may use the databases of myapp-qa
+repository.database-sources.myapp=myapp-qa
+repository.pg-connection-env.myapp-qa=DB_HOST=10.0.0.20,DB_PORT=5432
+```
+
+Only pair repositories that run the same application: nothing checks that the
+image understands the schema of the database it is pointed at.
+
 ### Example
 
 ```properties
@@ -419,6 +458,7 @@ graph TD
   subgraph "Log analyzer"
     L[Log analyzer enabled] --> W[WildFly preset: one request per thread]
     L --> MA[Analyses kept in memory]
+    L --> FS[Maximum size of an uploaded log file]
     L --> SE[Screen events kept per analysis]
     L --> HE[HTTP 500 requests kept per analysis]
     L --> TC[Contention incidents kept per analysis]
@@ -516,7 +556,7 @@ Protects authentication endpoints against brute-force attacks. Applied to: login
 | Property | Description | Default |
 |----------|-------------|---------|
 | `log.analyzer.enabled` | Enable the Log Analyzer feature | `false` |
-| `log.analyzer.max-file-size-mb` | Maximum upload size per file (MB) | `500` |
+| `log.analyzer.max-file-size-mb` | Maximum upload size per file (MB); runtime-editable (1 to 5000) | `500` |
 | `log.analyzer.max-files` | Maximum analyses kept in memory; runtime-editable (1 to 50) | `5` |
 | `log.analyzer.file-ttl-minutes` | Auto-eviction time (minutes) | `120` |
 | `log.analyzer.slow-threshold-ms` | API call slow threshold (ms) | `1000` |

@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, TextField,
   MenuItem, FormControlLabel, Switch, Alert, CircularProgress, Checkbox,
-  ListItemText, Chip, Box,
+  ListItemText, Chip, Box, FormHelperText,
 } from '@mui/material'
 import { PersonAdd, Edit } from '@mui/icons-material'
 import { useTranslation } from 'react-i18next'
@@ -42,6 +42,7 @@ export default function UserFormDialog({ open, onClose, onSaved, roles, tenants,
   const [roleIds, setRoleIds] = useState<string[]>([])
   const [tenantIds, setTenantIds] = useState<string[]>([])
   const [enabled, setEnabled] = useState(true)
+  const [crossRepositoryDatabase, setCrossRepositoryDatabase] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -66,6 +67,7 @@ export default function UserFormDialog({ open, onClose, onSaved, roles, tenants,
       // backend preserves them regardless of what this form submits
       setTenantIds((user?.tenantIds ?? []).filter(id => canTenantsViewAll || tenants.some(tn => tn.id === id)))
       setEnabled(user?.enabled ?? true)
+      setCrossRepositoryDatabase(user?.crossRepositoryDatabase ?? false)
       setError(null)
     }
   }, [open, user, tenants, canTenantsViewAll])
@@ -88,9 +90,9 @@ export default function UserFormDialog({ open, onClose, onSaved, roles, tenants,
     try {
       if (isEdit) {
         // shared users accept membership changes only - sending roles/enabled would be rejected
-        await updateUser(user.id, membershipOnly ? { tenantIds } : { roleIds, tenantIds, enabled })
+        await updateUser(user.id, membershipOnly ? { tenantIds } : { roleIds, tenantIds, enabled, crossRepositoryDatabase })
       } else {
-        await createUser({ username: username.trim(), password, roleIds, tenantIds })
+        await createUser({ username: username.trim(), password, roleIds, tenantIds, crossRepositoryDatabase })
       }
       onSaved()
       onClose()
@@ -197,6 +199,13 @@ export default function UserFormDialog({ open, onClose, onSaved, roles, tenants,
             ))}
           </TextField>
         )}
+        <Box>
+          <FormControlLabel
+            control={<Switch checked={crossRepositoryDatabase} disabled={membershipOnly} onChange={(e) => setCrossRepositoryDatabase(e.target.checked)} size="small" />}
+            label={t('users.crossRepositoryDatabase')}
+          />
+          <FormHelperText sx={{ mt: 0 }}>{t('users.crossRepositoryDatabaseHint')}</FormHelperText>
+        </Box>
         {isEdit && (
           <FormControlLabel
             control={<Switch checked={enabled} disabled={membershipOnly} onChange={(e) => setEnabled(e.target.checked)} size="small" />}

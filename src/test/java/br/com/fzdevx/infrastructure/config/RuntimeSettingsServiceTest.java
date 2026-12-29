@@ -49,6 +49,7 @@ class RuntimeSettingsServiceTest {
         service.hiddenImagesDefault = java.util.Optional.empty();
         service.logAnalyzerWildflyRequestPerThreadDefault = true;
         service.logAnalyzerMaxAnalysesDefault = 5;
+        service.logAnalyzerMaxFileSizeMbDefault = 500;
         service.logAnalyzerScreenMetricsMaxEventsDefault = 15_000;
         service.logAnalyzerHttpErrorsMaxEventsDefault = 50_000;
         service.logAnalyzerContentionMaxEventsDefault = 50_000;
@@ -142,7 +143,7 @@ class RuntimeSettingsServiceTest {
 
         List<Map<String, Object>> described = service.describe();
 
-        assertEquals(19, described.size());
+        assertEquals(20, described.size());
         Map<String, Object> maxSessions = described.stream()
                 .filter(e -> "terminalMaxSessions".equals(e.get("key")))
                 .findFirst().orElseThrow();
@@ -180,6 +181,7 @@ class RuntimeSettingsServiceTest {
         expectedParent.put("logAnalyzerEnabled", null);
         expectedParent.put("logAnalyzerWildflyRequestPerThread", "logAnalyzerEnabled");
         expectedParent.put("logAnalyzerMaxAnalyses", "logAnalyzerEnabled");
+        expectedParent.put("logAnalyzerMaxFileSizeMb", "logAnalyzerEnabled");
         expectedParent.put("logAnalyzerScreenMetricsMaxEvents", "logAnalyzerEnabled");
         expectedParent.put("logAnalyzerHttpErrorsMaxEvents", "logAnalyzerEnabled");
         expectedParent.put("logAnalyzerContentionMaxEvents", "logAnalyzerEnabled");
@@ -202,6 +204,7 @@ class RuntimeSettingsServiceTest {
                 Map.entry("logAnalyzerEnabled", "logAnalyzer"),
                 Map.entry("logAnalyzerWildflyRequestPerThread", "logAnalyzer"),
                 Map.entry("logAnalyzerMaxAnalyses", "logAnalyzer"),
+                Map.entry("logAnalyzerMaxFileSizeMb", "logAnalyzer"),
                 Map.entry("logAnalyzerScreenMetricsMaxEvents", "logAnalyzer"),
                 Map.entry("logAnalyzerHttpErrorsMaxEvents", "logAnalyzer"),
                 Map.entry("logAnalyzerContentionMaxEvents", "logAnalyzer"),
@@ -226,7 +229,7 @@ class RuntimeSettingsServiceTest {
 
         List<Map<String, Object>> described = service.describe();
 
-        assertEquals(19, described.size());
+        assertEquals(20, described.size());
         described.forEach(e -> {
             Object gate = e.get("disabledByProperty");
             if ("auditRetentionDays".equals(e.get("key"))) assertEquals("audit.enabled", gate);

@@ -320,9 +320,9 @@ public class RestoreDumpUseCase {
                     eventSink.accept(ContainerEvent.error("Validating", "Target version: " + tgtError.get()));
                     return false;
                 }
-                if (!migrationService.isApiAvailable(request.getRepository())) {
+                if (!migrationService.isApiAvailable(request.migrationRepositoryOrOwn())) {
                     eventSink.accept(ContainerEvent.error("Validating",
-                            "No migration API URL configured for repository: " + request.getRepository()));
+                            "No migration API URL configured for repository: " + request.migrationRepositoryOrOwn()));
                     return false;
                 }
             }
@@ -509,6 +509,7 @@ public class RestoreDumpUseCase {
                 boolean migrationOk = migrationService.orchestrateMigration(
                         request.getMigrationMode(), request.getMigrationSql(),
                         request.getMigrationSourceVersion(), request.getMigrationTargetVersion(),
+                        request.migrationRepositoryOrOwn(),
                         request.getRepository(), request.getTargetDatabase(), pgImage,
                         pgInfo, eventSink, ctx.cancelled);
                 if (!migrationOk) {

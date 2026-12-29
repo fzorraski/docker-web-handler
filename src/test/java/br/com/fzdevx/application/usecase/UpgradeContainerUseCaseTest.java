@@ -187,12 +187,38 @@ class UpgradeContainerUseCaseTest {
         when(databaseService.getContainerImage("myrepo")).thenReturn("postgres:16");
         when(databaseService.getConnectionInfo("myrepo")).thenReturn(
                 new DatabasePort.PgConnectionInfo("localhost", 5432, "postgres", "pass"));
-        when(migrationService.orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(migrationService.orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(true);
 
         useCase.execute(migrationOnlyRequest(), eventSink, null);
 
         assertTrue(events.stream().anyMatch(e -> e.getType() == ContainerEvent.EventType.SUCCESS));
+    }
+
+    @Test
+    void execute_borrowedDatabase_migratesOnTheSourceServer_withTheImagesScripts() {
+        stubInspect();
+        ContainerExpiration exp = new ContainerExpiration();
+        exp.setShortId("abc123def4");
+        exp.setFullContainerId("abc123def4full");
+        exp.setRepository("myrepo");
+        exp.setDatabaseRepository("myrepo-qa");
+        exp.setDatabaseName("testdb");
+        when(expirationRepository.findByContainerId("abc123def4")).thenReturn(Optional.of(exp));
+        DatabasePort.PgConnectionInfo qaServer =
+                new DatabasePort.PgConnectionInfo("qa-pg", 5433, "postgres", "pass");
+        when(databaseService.hasDatabaseConfig("myrepo-qa")).thenReturn(true);
+        when(databaseService.getContainerImage("myrepo-qa")).thenReturn("postgres:16");
+        when(databaseService.getConnectionInfo("myrepo-qa")).thenReturn(qaServer);
+        when(migrationService.orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(true);
+
+        useCase.execute(migrationOnlyRequest(), eventSink, null);
+
+        // scripts from the image's repository, executed and recorded on the source's server
+        verify(migrationService).orchestrateMigration(any(), any(), any(), any(),
+                eq("myrepo"), eq("myrepo-qa"), eq("testdb"), eq("postgres:16"), eq(qaServer), any(), any());
+        verify(databaseService, never()).getConnectionInfo("myrepo");
     }
 
     @Test
@@ -254,7 +280,7 @@ class UpgradeContainerUseCaseTest {
         when(databaseService.hasDatabaseConfig("myrepo")).thenReturn(true);
         when(databaseService.getContainerImage("myrepo")).thenReturn("postgres:16");
         when(databaseService.getConnectionInfo("myrepo")).thenReturn(new DatabasePort.PgConnectionInfo("localhost", 5432, "postgres", "pass"));
-        when(migrationService.orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(migrationService.orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(true);
 
         useCase.execute(migrationOnlyRequest(), eventSink, "ticket-2");
@@ -265,7 +291,7 @@ class UpgradeContainerUseCaseTest {
         verify(dockerClient, never()).removeContainerCmd(anyString());
         verify(dockerClient, never()).createContainerCmd(anyString());
         // Should call migration
-        verify(migrationService).orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+        verify(migrationService).orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -290,7 +316,7 @@ class UpgradeContainerUseCaseTest {
         assertTrue(events.stream().anyMatch(e -> e.getType() == ContainerEvent.EventType.ERROR
                 && e.getMessage().contains("databases you created")));
         verify(migrationService, never()).orchestrateMigration(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -308,7 +334,7 @@ class UpgradeContainerUseCaseTest {
                 new DatabasePort.PgConnectionInfo("localhost", 5432, "postgres", "pass"));
         when(deletionPolicy.overwriteVerdict("myrepo", "testdb"))
                 .thenReturn(br.com.fzdevx.infrastructure.config.DatabaseDeletionPolicy.OverwriteVerdict.ALLOWED);
-        when(migrationService.orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(migrationService.orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(true);
 
         UpgradeContainerRequest req = new UpgradeContainerRequest();
@@ -335,7 +361,7 @@ class UpgradeContainerUseCaseTest {
         when(databaseService.hasDatabaseConfig("myrepo")).thenReturn(true);
         when(databaseService.getContainerImage("myrepo")).thenReturn("postgres:16");
         when(databaseService.getConnectionInfo("myrepo")).thenReturn(new DatabasePort.PgConnectionInfo("localhost", 5432, "postgres", "pass"));
-        when(migrationService.orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(migrationService.orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(true);
 
         UpgradeContainerRequest req = tagChangeRequest();
@@ -347,7 +373,7 @@ class UpgradeContainerUseCaseTest {
 
         assertTrue(events.stream().anyMatch(e -> e.getType() == ContainerEvent.EventType.SUCCESS));
         verify(dockerClient).createContainerCmd("myrepo:20.88.3");
-        verify(migrationService).orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+        verify(migrationService).orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -363,7 +389,7 @@ class UpgradeContainerUseCaseTest {
         when(databaseService.hasDatabaseConfig("myrepo")).thenReturn(true);
         when(databaseService.getContainerImage("myrepo")).thenReturn("postgres:16");
         when(databaseService.getConnectionInfo("myrepo")).thenReturn(new DatabasePort.PgConnectionInfo("localhost", 5432, "postgres", "pass"));
-        when(migrationService.orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(migrationService.orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(true);
 
         UpgradeContainerRequest req = tagChangeRequest();
@@ -375,7 +401,7 @@ class UpgradeContainerUseCaseTest {
 
         // Migration must run before container start
         var inOrder = inOrder(migrationService, dockerClient);
-        inOrder.verify(migrationService).orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+        inOrder.verify(migrationService).orchestrateMigration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
         inOrder.verify(dockerClient).startContainerCmd(anyString());
     }
 
@@ -397,7 +423,7 @@ class UpgradeContainerUseCaseTest {
 
         verify(expirationService).remove("abc123def4");
         verify(expirationService).schedule(eq("newid12345"), anyString(), eq(expiresAt),
-                eq("myrepo"), eq("testdb"), eq(true), isNull(), isNull());
+                eq("myrepo"), isNull(), eq("testdb"), eq(true), isNull(), isNull());
     }
 
     // ---- Schedule transfer ----

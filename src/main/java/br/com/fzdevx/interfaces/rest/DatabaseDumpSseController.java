@@ -55,6 +55,9 @@ public class DatabaseDumpSseController {
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
     public jakarta.ws.rs.core.Response prepareRestore(RestoreDumpRequest request) {
+        // control field set only by container creation, after its own checks: a
+        // client must not aim the migration API at a repository it was not offered
+        request.setMigrationRepository(null);
         if (!dumpStorageService.isEnabled()) {
             return jakarta.ws.rs.core.Response.status(jakarta.ws.rs.core.Response.Status.FORBIDDEN)
                     .entity(Map.of("error", "Dump feature is disabled."))

@@ -86,8 +86,21 @@ public class ContainerExpirationService {
     public void schedule(String shortId, String fullContainerId, Instant expiresAt,
                          String repository, String databaseName, boolean deleteDatabaseOnExpiration,
                          String deletionArmedBy, String tenantId) {
+        schedule(shortId, fullContainerId, expiresAt, repository, null, databaseName,
+                deleteDatabaseOnExpiration, deletionArmedBy, tenantId);
+    }
+
+    /**
+     * As above, for a database that lives on another repository's server:
+     * {@code databaseRepository} is where the drop on expiration must go, null
+     * when it is {@code repository}'s own.
+     */
+    public void schedule(String shortId, String fullContainerId, Instant expiresAt,
+                         String repository, String databaseRepository, String databaseName,
+                         boolean deleteDatabaseOnExpiration, String deletionArmedBy, String tenantId) {
         ContainerExpiration expiration = new ContainerExpiration(shortId, fullContainerId, expiresAt,
                 repository, databaseName, deleteDatabaseOnExpiration);
+        expiration.setDatabaseRepository(normalizeDatabaseRepository(repository, databaseRepository));
         expiration.setDeletionArmedBy(deleteDatabaseOnExpiration ? deletionArmedBy : null);
         expiration.setTenantId(tenantId);
         expirationRepository.save(expiration);
@@ -96,7 +109,13 @@ public class ContainerExpirationService {
 
     public void saveMetadata(String shortId, String fullContainerId, String repository, String databaseName,
                              String tenantId) {
+        saveMetadata(shortId, fullContainerId, repository, null, databaseName, tenantId);
+    }
+
+    public void saveMetadata(String shortId, String fullContainerId, String repository,
+                             String databaseRepository, String databaseName, String tenantId) {
         ContainerExpiration expiration = new ContainerExpiration();
+        expiration.setDatabaseRepository(normalizeDatabaseRepository(repository, databaseRepository));
         expiration.setShortId(shortId);
         expiration.setFullContainerId(fullContainerId);
         expiration.setRepository(repository);
@@ -165,6 +184,19 @@ public class ContainerExpirationService {
         return expirationRepository.findByContainerId(shortId)
                 .map(ContainerExpiration::getRepository)
                 .orElse(null);
+    }
+
+    /** The repository whose PostgreSQL server holds the container's database. */
+    public String getDatabaseRepository(String shortId) {
+        return expirationRepository.findByContainerId(shortId)
+                .map(ContainerExpiration::databaseRepositoryOrOwn)
+                .orElse(null);
+    }
+
+    /** Stored only when it differs, so "null = own server" stays true for every row. */
+    private static String normalizeDatabaseRepository(String repository, String databaseRepository) {
+        return databaseRepository == null || databaseRepository.isBlank()
+                || databaseRepository.equals(repository) ? null : databaseRepository;
     }
 
     public List<ContainerExpiration> findByDatabaseName(String databaseName) {
@@ -386,17 +418,19 @@ public class ContainerExpirationService {
         if (!current.isDeleteDatabaseOnExpiration()) {
             return;
         }
-        if (current.getRepository() == null || current.getDatabaseName() == null) {
+        // a borrowed database is dropped on the server it lives on, not the image's
+        String databaseRepository = current.databaseRepositoryOrOwn();
+        if (databaseRepository == null || current.getDatabaseName() == null) {
             return;
         }
         if (!databaseService.isDeletionOnExpirationEnabled()) {
             return;
         }
-        if (!databaseService.hasDatabaseConfig(current.getRepository())) {
+        if (!databaseService.hasDatabaseConfig(databaseRepository)) {
             return;
         }
         // Check if database is protected
-        boolean isProtected = managedDatabaseRepository.find(current.getRepository(), current.getDatabaseName())
+        boolean isProtected = managedDatabaseRepository.find(databaseRepository, current.getDatabaseName())
                 .map(ManagedDatabase::isProtectedFlag).orElse(false);
         if (isProtected) {
             Log.infof("Skipping deletion of protected database '%s' on container %s expiration.",
@@ -404,12 +438,12 @@ public class ContainerExpirationService {
             return;
         }
         try {
-            databaseService.dropDatabase(current.getRepository(), current.getDatabaseName());
+            databaseService.dropDatabase(databaseRepository, current.getDatabaseName());
             Log.infof("Database '%s' dropped on expiration of container %s.",
                     current.getDatabaseName(), current.getShortId());
             auditLogger.logForTenant("system", current.getTenantId(), "DATABASE_DELETE_ON_EXPIRATION",
                     current.getDatabaseName(),
-                    "repository=" + current.getRepository() + ", container=" + current.getShortId()
+                    "repository=" + databaseRepository + ", container=" + current.getShortId()
                             + (current.getDeletionArmedBy() == null
                                     ? "" : ", armedBy=" + current.getDeletionArmedBy()));
             removeContainersByDatabase(current.getDatabaseName(), current.getShortId());

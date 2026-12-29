@@ -121,6 +121,9 @@ public class RunContainerUseCase {
     @Inject
     LogRotationResolver logRotationResolver;
 
+    @Inject
+    br.com.fzdevx.infrastructure.config.DatabaseSourcePolicy databaseSourcePolicy;
+
     static class RunContext {
         final AtomicBoolean cancelled = new AtomicBoolean(false);
         volatile String restoreRepository;
@@ -219,6 +222,28 @@ public class RunContainerUseCase {
                 }
             }
 
+            // Every database operation below goes to this repository: the image's
+            // own, or another one's server when the database is borrowed.
+            String dbRepository = request.databaseRepositoryOrOwn();
+            if (request.borrowsDatabase()) {
+                Optional<String> dbRepoError = InputValidator.validateRepository(dbRepository);
+                if (dbRepoError.isPresent()) {
+                    eventSink.accept(ContainerEvent.error("Validating", dbRepoError.get()));
+                    return;
+                }
+                if (request.getDatabaseName() == null || request.getDatabaseName().isBlank()) {
+                    eventSink.accept(ContainerEvent.error("Validating",
+                            "A database is required to use another repository's database server."));
+                    return;
+                }
+                // second gate behind prepareRun's, and the only one a scheduled run passes
+                Optional<String> refusal = databaseSourcePolicy.refusal(request.getRepository(), dbRepository);
+                if (refusal.isPresent()) {
+                    eventSink.accept(ContainerEvent.error("Validating", refusal.get()));
+                    return;
+                }
+            }
+
             if (request.getDumpId() != null && !request.getDumpId().isBlank()) {
                 Optional<String> dumpIdError = InputValidator.validateUuid(request.getDumpId());
                 if (dumpIdError.isPresent()) {
@@ -238,7 +263,7 @@ public class RunContainerUseCase {
             // second gate behind prepareRun's 403: arming deletion is a deferred
             // drop. Worker threads (scheduled runs) and CI bypass inside the policy.
             if (request.isDeleteDatabaseOnExpiration()
-                    && !deletionPolicy.canArmDeletion(request.getRepository(), request.getDatabaseName(),
+                    && !deletionPolicy.canArmDeletion(dbRepository, request.getDatabaseName(),
                             request.isCreateDatabase())) {
                 eventSink.accept(ContainerEvent.error("Validating",
                         "You can only delete databases you created."));
@@ -332,10 +357,10 @@ public class RunContainerUseCase {
                 boolean dbExistedBefore = true;
                 if (request.isCreateDatabase() && request.getDatabaseName() != null
                         && !request.getDatabaseName().isBlank()
-                        && databaseService.hasDatabaseConfig(request.getRepository())) {
+                        && databaseService.hasDatabaseConfig(dbRepository)) {
                     try {
                         dbExistedBefore = databaseService.databaseExists(
-                                request.getRepository(), request.getDatabaseName());
+                                dbRepository, request.getDatabaseName());
                     } catch (Exception e) {
                         io.quarkus.logging.Log.warnf("Failed to check database existence: %s", e.getMessage());
                     }
@@ -344,7 +369,9 @@ public class RunContainerUseCase {
                 RestoreDumpRequest restoreReq = new RestoreDumpRequest();
                 restoreReq.setDumpId(hasDump ? request.getDumpId() : null);
                 restoreReq.setSnapshotId(hasSnapshot ? request.getSnapshotId() : null);
-                restoreReq.setRepository(request.getRepository());
+                restoreReq.setRepository(dbRepository);
+                // the scripts follow the image being started, not the server lending the database
+                restoreReq.setMigrationRepository(request.getRepository());
                 restoreReq.setTargetDatabase(request.getDatabaseName());
                 restoreReq.setCreateDatabase(request.isCreateDatabase());
                 restoreReq.setTenantId(request.getTenantId());
@@ -354,7 +381,7 @@ public class RunContainerUseCase {
                 restoreReq.setMigrationSourceVersion(request.getMigrationSourceVersion());
                 restoreReq.setMigrationTargetVersion(request.getMigrationTargetVersion());
 
-                runCtx.restoreRepository = request.getRepository();
+                runCtx.restoreRepository = dbRepository;
                 runCtx.restoreTargetDatabase = request.getDatabaseName();
                 boolean restoreSuccess;
                 try {
@@ -383,13 +410,35 @@ public class RunContainerUseCase {
                     return;
                 }
 
-                String pgImage = databaseService.getContainerImage(request.getRepository());
-                DatabasePort.PgConnectionInfo pgInfo = databaseService.getConnectionInfo(request.getRepository());
+                // manual SQL is arbitrary and can rewrite everything the database holds, so
+                // it is fenced like an overwrite, as in RunMigrationUseCase and the upgrade:
+                // without this the same SQL those refuse could be sent through a container
+                // creation, and to a borrowed database on another repository's server
+                if ("MANUAL".equals(request.getMigrationMode())) {
+                    switch (deletionPolicy.overwriteVerdict(dbRepository, request.getDatabaseName())) {
+                        case PROTECTED -> {
+                            eventSink.accept(ContainerEvent.error("Running Migration",
+                                    "Database '" + request.getDatabaseName() + "' is protected; manual migration"
+                                            + " SQL cannot run against it. Remove its protection first."));
+                            return;
+                        }
+                        case NOT_OWNER -> {
+                            eventSink.accept(ContainerEvent.error("Running Migration",
+                                    "Manual migration SQL can rewrite the contents of '" + request.getDatabaseName()
+                                            + "'. You can only run it against databases you created."));
+                            return;
+                        }
+                        case ALLOWED -> { }
+                    }
+                }
+
+                String pgImage = databaseService.getContainerImage(dbRepository);
+                DatabasePort.PgConnectionInfo pgInfo = databaseService.getConnectionInfo(dbRepository);
 
                 boolean migrationOk = migrationService.orchestrateMigration(
                         request.getMigrationMode(), request.getMigrationSql(),
                         request.getMigrationSourceVersion(), request.getMigrationTargetVersion(),
-                        request.getRepository(), request.getDatabaseName(), pgImage,
+                        request.getRepository(), dbRepository, request.getDatabaseName(), pgImage,
                         pgInfo, eventSink, runCtx.cancelled);
                 if (!migrationOk) {
                     return;
@@ -414,7 +463,7 @@ public class RunContainerUseCase {
 
             resourceCounterService.increment(ResourceCounterService.CONTAINERS);
 
-            usageTracker.markUsed(request.getRepository(), request.getDatabaseName());
+            usageTracker.markUsed(dbRepository, request.getDatabaseName());
 
             createdContainerId = null; // success — don't clean up
             auditLogger.log("CONTAINER_CREATE", request.getContainerName(),
@@ -448,7 +497,7 @@ public class RunContainerUseCase {
             // Drop newly created database if cancelled after restore completed (Scenario B)
             if (runCtx.cancelled.get() && runCtx.restoreCreatedDatabase) {
                 try {
-                    databaseService.dropDatabase(request.getRepository(), request.getDatabaseName());
+                    databaseService.dropDatabase(request.databaseRepositoryOrOwn(), request.getDatabaseName());
                     eventSink.accept(ContainerEvent.info("Restoring",
                             "Dropped newly created database '" + request.getDatabaseName() + "' due to cancellation."));
                 } catch (Exception e) {
@@ -479,7 +528,8 @@ public class RunContainerUseCase {
                     containerPorts.stream().map(ExposedPort::tcp).toList());
         }
 
-        List<String> mergedEnvVars = mergeHiddenEnvVars(request.getRepository(), request.getEnvVars(), request.getMemoryMb());
+        List<String> mergedEnvVars = mergeHiddenEnvVars(request.getRepository(), request.getEnvVars(),
+                request.getMemoryMb(), borrowedConnectionEnv(request));
         if (!mergedEnvVars.isEmpty()) {
             createCmd.withEnv(mergedEnvVars);
         }
@@ -491,6 +541,10 @@ public class RunContainerUseCase {
         // absent (containers without expiration metadata).
         if (request.getDatabaseName() != null && !request.getDatabaseName().isBlank()) {
             labels.put(Constants.DATABASE_NAME_LABEL, request.getDatabaseName());
+            // lets the upgrade and removal flows find the right server again
+            if (request.borrowsDatabase()) {
+                labels.put(Constants.DATABASE_REPOSITORY_LABEL, request.getDatabaseRepository());
+            }
         }
         // Stamp the creator so "who created this container?" survives restarts;
         // scheduled/system creations run outside a request scope and get "system".
@@ -554,7 +608,27 @@ public class RunContainerUseCase {
         return hostConfig;
     }
 
-    private List<String> mergeHiddenEnvVars(String repository, List<String> userEnvVars, Long memoryMb) {
+    /**
+     * How the container reaches a borrowed database's server; empty when the
+     * database is the image repository's own. The database name is forced too,
+     * under the variable the image reads (its own {@code pg-db-env-var}, else the
+     * source's): the label, the usage record and an armed deletion all name this
+     * database, so the container must not be left free to open another one.
+     */
+    private Map<String, String> borrowedConnectionEnv(RunContainerConfig request) {
+        if (!request.borrowsDatabase()) {
+            return Map.of();
+        }
+        Map<String, String> env = new LinkedHashMap<>(
+                databaseSourcePolicy.connectionEnv(request.getDatabaseRepository()));
+        databaseService.getDbEnvVar(request.getRepository())
+                .or(() -> databaseService.getDbEnvVar(request.getDatabaseRepository()))
+                .ifPresent(name -> env.put(name, request.getDatabaseName()));
+        return env;
+    }
+
+    private List<String> mergeHiddenEnvVars(String repository, List<String> userEnvVars, Long memoryMb,
+                                            Map<String, String> connectionEnv) {
         Map<String, String> envMap = new LinkedHashMap<>();
 
         if (userEnvVars != null) {
@@ -577,6 +651,10 @@ public class RunContainerUseCase {
                 }
             }
         }
+
+        // Last word on the connection: the image repository's own env keys and hidden
+        // env describe ITS server, and must not win when the database is borrowed.
+        envMap.putAll(connectionEnv);
 
         if (memoryMb != null) {
             String javaOptsVar = config.getOptionalValue("repository.java-opts-var." + repository, String.class)
@@ -615,6 +693,9 @@ public class RunContainerUseCase {
         }
         if (request.getDatabaseName() != null && !request.getDatabaseName().isBlank()) {
             detail.append(", database=").append(request.getDatabaseName());
+            if (request.borrowsDatabase()) {
+                detail.append(", databaseRepository=").append(request.getDatabaseRepository());
+            }
             if (request.isDeleteDatabaseOnExpiration()) {
                 detail.append(", deleteDatabaseOnExpiration=true");
             }
@@ -630,8 +711,8 @@ public class RunContainerUseCase {
             String dbName = request.getDatabaseName();
             if (dbName != null && !dbName.isBlank()) {
                 String shortId = fullContainerId.substring(0, 10);
-                expirationService.saveMetadata(shortId, fullContainerId, request.getRepository(), dbName,
-                        tenantId);
+                expirationService.saveMetadata(shortId, fullContainerId, request.getRepository(),
+                        request.getDatabaseRepository(), dbName, tenantId);
             }
             return "";
         }
@@ -642,7 +723,7 @@ public class RunContainerUseCase {
         String armedBy = request.getOnBehalfOf() != null && !request.getOnBehalfOf().isBlank()
                 ? request.getOnBehalfOf() : actorResolver.usernameOrSystem();
         expirationService.schedule(shortId, fullContainerId, expiresInstant,
-                request.getRepository(), request.getDatabaseName(),
+                request.getRepository(), request.getDatabaseRepository(), request.getDatabaseName(),
                 request.isDeleteDatabaseOnExpiration(),
                 armedBy, tenantId);
 

@@ -144,10 +144,6 @@ public class LogAnalyzerController {
     }
 
     @Inject
-    @ConfigProperty(name = "log.analyzer.max-file-size-mb", defaultValue = "500")
-    int maxFileSizeMb;
-
-    @Inject
     @ConfigProperty(name = "log.analyzer.slow-threshold-ms", defaultValue = "1000")
     int defaultSlowThresholdMs;
 
@@ -223,7 +219,7 @@ public class LogAnalyzerController {
      */
     AnalyzeLogFileRequest parseUploadForm(MultipartFormDataInput input) throws Exception {
         return UploadFormParser.parse(input, logPresetProvider, defaultPresetName,
-                defaultSlowThresholdMs, maxFileSizeMb);
+                defaultSlowThresholdMs, runtimeSettings.getLogAnalyzerMaxFileSizeMb());
     }
 
     @RequiresPermission(Permission.LOGS_ANALYZE)

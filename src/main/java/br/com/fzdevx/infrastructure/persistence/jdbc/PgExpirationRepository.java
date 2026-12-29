@@ -17,7 +17,7 @@ public class PgExpirationRepository implements ExpirationRepository {
 
     private static final String SELECT = """
             SELECT short_id, full_container_id, expires_at, repository, database_name,
-                   delete_database_on_expiration, deletion_armed_by, tenant_id
+                   delete_database_on_expiration, deletion_armed_by, tenant_id, database_repository
             FROM container_expiration
             """;
 
@@ -29,8 +29,8 @@ public class PgExpirationRepository implements ExpirationRepository {
         jdbc.update("""
                 INSERT INTO container_expiration (short_id, full_container_id, expires_at,
                     repository, database_name, delete_database_on_expiration,
-                    deletion_armed_by, tenant_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    deletion_armed_by, tenant_id, database_repository)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (short_id) DO UPDATE SET
                     full_container_id = EXCLUDED.full_container_id,
                     expires_at = EXCLUDED.expires_at,
@@ -38,12 +38,14 @@ public class PgExpirationRepository implements ExpirationRepository {
                     database_name = EXCLUDED.database_name,
                     delete_database_on_expiration = EXCLUDED.delete_database_on_expiration,
                     deletion_armed_by = EXCLUDED.deletion_armed_by,
-                    tenant_id = EXCLUDED.tenant_id
+                    tenant_id = EXCLUDED.tenant_id,
+                    database_repository = EXCLUDED.database_repository
                 """,
                 expiration.getShortId(), expiration.getFullContainerId(), expiration.getExpiresAt(),
                 expiration.getRepository(), expiration.getDatabaseName(),
                 expiration.isDeleteDatabaseOnExpiration(),
-                expiration.getDeletionArmedBy(), expiration.getTenantId());
+                expiration.getDeletionArmedBy(), expiration.getTenantId(),
+                expiration.getDatabaseRepository());
     }
 
     @Override
@@ -76,6 +78,7 @@ public class PgExpirationRepository implements ExpirationRepository {
         expiration.setDeleteDatabaseOnExpiration(rs.getBoolean("delete_database_on_expiration"));
         expiration.setDeletionArmedBy(rs.getString("deletion_armed_by"));
         expiration.setTenantId(rs.getString("tenant_id"));
+        expiration.setDatabaseRepository(rs.getString("database_repository"));
         return expiration;
     }
 }

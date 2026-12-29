@@ -9,6 +9,8 @@ export interface DockerContainer {
   expiresAt?: string
   portPaths?: Record<string, string>
   databaseName?: string
+  /** Set only when the database lives on another repository's server. */
+  databaseRepository?: string
   deleteDatabaseOnExpiration?: boolean
   repository?: string
   ipAddress?: string

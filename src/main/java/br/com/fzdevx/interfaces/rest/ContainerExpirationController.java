@@ -80,7 +80,7 @@ public class ContainerExpirationController {
         // databases across repos; without it, fall back to the expiration entries'
         // repository as before (and no ownership can be reported).
         String repo = repository != null ? repository
-                : expirations.isEmpty() ? null : expirations.getFirst().getRepository();
+                : expirations.isEmpty() ? null : expirations.getFirst().databaseRepositoryOrOwn();
         Optional<ManagedDatabase> metadata = repo != null
                 ? managedDatabaseRepository.find(repo, databaseName)
                 : Optional.empty();
@@ -228,7 +228,7 @@ public class ContainerExpirationController {
             // here: the arming was authorized once, and the original armer is
             // preserved, so keeping the flag claims no new destructive right
             if (!expirationService.isDeleteDatabaseOnExpiration(request.containerId)
-                    && !deletionPolicy.canDelete(expirationService.getRepository(request.containerId), dbName)) {
+                    && !deletionPolicy.canDelete(expirationService.getDatabaseRepository(request.containerId), dbName)) {
                 // {error} on purpose: expected refusal, not an RBAC denial
                 return Response.status(Response.Status.FORBIDDEN)
                         .entity(Map.of("error", "You can only delete databases you created.")).build();

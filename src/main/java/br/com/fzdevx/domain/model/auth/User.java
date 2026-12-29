@@ -14,6 +14,8 @@ public class User {
     private List<String> roleIds = new ArrayList<>();
     private List<String> tenantIds = new ArrayList<>();
     private boolean enabled;
+    /** May attach a container to a database that lives on another repository's server. */
+    private boolean crossRepositoryDatabase;
     private Instant createdAt;
     private Instant updatedAt;
     private Instant lastLoginAt;
@@ -65,6 +67,9 @@ public class User {
 
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
+
+    public boolean isCrossRepositoryDatabase() { return crossRepositoryDatabase; }
+    public void setCrossRepositoryDatabase(boolean crossRepositoryDatabase) { this.crossRepositoryDatabase = crossRepositoryDatabase; }
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }

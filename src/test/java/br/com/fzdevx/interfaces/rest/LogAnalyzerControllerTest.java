@@ -110,7 +110,7 @@ class LogAnalyzerControllerTest {
     @BeforeEach
     void setUp() {
         when(runtimeSettings.isLogAnalyzerEnabled()).thenReturn(true);
-        setField("maxFileSizeMb", 500);
+        org.mockito.Mockito.lenient().when(runtimeSettings.getLogAnalyzerMaxFileSizeMb()).thenReturn(500);
         setField("defaultSlowThresholdMs", 1000);
         setField("defaultPresetName", "WILDFLY");
         setField("defaultContainerTail", 10000);

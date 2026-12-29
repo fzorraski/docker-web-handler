@@ -433,6 +433,21 @@ public class MigrationService {
                                          String repository, String targetDatabase, String pgImage,
                                          DatabasePort.PgConnectionInfo pgInfo,
                                          Consumer<ContainerEvent> eventSink, AtomicBoolean cancelled) {
+        return orchestrateMigration(mode, sql, sourceVersion, targetVersion, repository, repository,
+                targetDatabase, pgImage, pgInfo, eventSink, cancelled);
+    }
+
+    /**
+     * As above, for a container whose database lives on another repository's
+     * server. The scripts follow the application being run, so they are fetched
+     * from {@code apiRepository} (the image); the migration is recorded against
+     * {@code repository}, the one that holds the database and lists its history.
+     */
+    public boolean orchestrateMigration(String mode, String sql, String sourceVersion, String targetVersion,
+                                         String apiRepository, String repository,
+                                         String targetDatabase, String pgImage,
+                                         DatabasePort.PgConnectionInfo pgInfo,
+                                         Consumer<ContainerEvent> eventSink, AtomicBoolean cancelled) {
         String migrationSql;
         MigrationResult migrationResult = null;
         if ("MANUAL".equals(mode)) {
@@ -445,7 +460,7 @@ public class MigrationService {
             }
             migrationSql = sql;
         } else {
-            migrationResult = fetchMigrationSql(repository, sourceVersion, targetVersion, eventSink);
+            migrationResult = fetchMigrationSql(apiRepository, sourceVersion, targetVersion, eventSink);
             if (migrationResult == null) {
                 return false;
             }

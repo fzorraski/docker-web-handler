@@ -10,6 +10,9 @@ public class ContainerExpiration {
     private Instant expiresAt;
     private String repository;
     private String databaseName;
+    // Set only when the database is borrowed from another repository's server;
+    // null means it lives on `repository`'s own server.
+    private String databaseRepository;
     private boolean deleteDatabaseOnExpiration;
     // Captured when deletion is armed: the expiration timer fires outside any
     // request scope, so the audit entry for the automatic drop needs the actor
@@ -76,6 +79,19 @@ public class ContainerExpiration {
 
     public void setDatabaseName(String databaseName) {
         this.databaseName = databaseName;
+    }
+
+    public String getDatabaseRepository() {
+        return databaseRepository;
+    }
+
+    public void setDatabaseRepository(String databaseRepository) {
+        this.databaseRepository = databaseRepository;
+    }
+
+    /** The repository whose server holds the database. Not a bean property, so it is never stored. */
+    public String databaseRepositoryOrOwn() {
+        return databaseRepository == null || databaseRepository.isBlank() ? repository : databaseRepository;
     }
 
     public boolean isDeleteDatabaseOnExpiration() {

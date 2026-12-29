@@ -166,6 +166,7 @@ public class ContainerController {
                 }
                 if (expiration.getDatabaseName() != null) {
                     dockerContainer.setDatabaseName(expiration.getDatabaseName());
+                    dockerContainer.setDatabaseRepository(expiration.getDatabaseRepository());
                     dockerContainer.setDeleteDatabaseOnExpiration(expiration.isDeleteDatabaseOnExpiration());
                 }
             }

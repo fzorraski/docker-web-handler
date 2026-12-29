@@ -93,7 +93,8 @@ export default function EditContainerExpirationDialog({
     setConfirmNameInput('')
 
     if (container.databaseName) {
-      getDatabaseConflicts(container.databaseName, container.repository)
+      // a borrowed database is protected and owned on the server that holds it
+      getDatabaseConflicts(container.databaseName, container.databaseRepository ?? container.repository)
         .then(setDbConflict)
         .catch(() => setDbConflict(null))
     }

@@ -332,6 +332,39 @@ class ManageScheduleUseCaseTest {
         verify(scheduleRepository).save(any());
     }
 
+    // ---- CREATE with a database on another repository's server ----
+
+    private CreateScheduleRequest oneTimeCreateBorrowing() {
+        CreateScheduleRequest req = oneTimeCreateArmingDeletion();
+        req.getCreateConfig().setDeleteDatabaseOnExpiration(false);
+        req.getCreateConfig().setDatabaseRepository("myapp-qa");
+        return req;
+    }
+
+    @Test
+    void create_borrowedDatabase_refusedForTheCreator_isNeverStored() {
+        // the worker thread that runs the schedule has no caller to check later
+        useCase.databaseSourcePolicy =
+                org.mockito.Mockito.mock(br.com.fzdevx.infrastructure.config.DatabaseSourcePolicy.class);
+        when(useCase.databaseSourcePolicy.refusal("myapp", "myapp-qa"))
+                .thenReturn(Optional.of("You are not allowed to use databases from another repository."));
+
+        assertThrows(br.com.fzdevx.domain.exception.AccessDeniedException.class,
+                () -> useCase.create(oneTimeCreateBorrowing()));
+        verify(scheduleRepository, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    void create_borrowedDatabase_allowed_keepsTheSourceInTheStoredConfig() {
+        useCase.databaseSourcePolicy =
+                org.mockito.Mockito.mock(br.com.fzdevx.infrastructure.config.DatabaseSourcePolicy.class);
+        when(useCase.databaseSourcePolicy.refusal("myapp", "myapp-qa")).thenReturn(Optional.empty());
+
+        ContainerSchedule schedule = useCase.create(oneTimeCreateBorrowing());
+
+        assertEquals("myapp-qa", schedule.getCreateConfig().getDatabaseRepository());
+    }
+
     @Test
     void create_oneTimeCreate_armingDeletion_withoutDatabase_throws() {
         wireDeletionPolicy(br.com.fzdevx.domain.model.auth.Permission.DATABASE_DELETE);
@@ -381,6 +414,23 @@ class ManageScheduleUseCaseTest {
         UpdateScheduleRequest request = new UpdateScheduleRequest();
         request.setContainerId("feedfacecafe");
         assertThrows(EntityNotFoundException.class, () -> useCase.update(VALID_UUID, request));
+    }
+
+    @Test
+    void create_createAction_dropsClientSentExtraLabels() {
+        // they are applied after the tenant, creator and database-repository labels
+        CreateScheduleRequest req = new CreateScheduleRequest();
+        req.setName("Auto create");
+        req.setAction("CREATE");
+        req.setScheduleType("ONE_TIME");
+        req.setScheduledAt(Instant.now().plus(1, ChronoUnit.HOURS).toString());
+        var config = new br.com.fzdevx.application.dto.RunContainerRequest();
+        config.setExtraLabels(java.util.Map.of("docker-web-handler.tenant", "someone-else"));
+        req.setCreateConfig(config);
+
+        ContainerSchedule schedule = useCase.create(req);
+
+        assertNull(schedule.getCreateConfig().getExtraLabels());
     }
 
     @Test

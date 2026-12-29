@@ -71,6 +71,12 @@ When `database.listing.enabled=true` and the repository has database configurati
 - **Database selector:** Choose from existing PostgreSQL databases or create a new one
 - **Create database:** Checkbox to create the database if it doesn't exist
 - **Delete on expiration:** Checkbox to auto-delete the database when the container expires
+- **Database server:** Shown only to users allowed to use another repository's
+  databases, when the selected repository has sources configured. Picking a source
+  makes the database list, the restore target, the post-restore scripts and the
+  deletion on expiration refer to that repository's PostgreSQL server; the
+  container's connection variables are set by the server. See
+  [Databases from another repository](configuration.md#databases-from-another-repository).
 
 ### Dump/Snapshot Restore
 
@@ -170,12 +176,14 @@ repository.port-paths.myapp=8080:/app,8443:/admin
 | Property | Description | Default |
 |----------|-------------|---------|
 | `allowed.run.repositories` | Comma-separated allowed repositories | — |
-| `container.default-expiration-minutes` | Default expiration in minutes | 480 |
-| `container.memory-limit.enabled` | Show memory limit field | false |
+| `container.default-expiration-minutes` | Default expiration in minutes (runtime-editable) | 480 |
+| `container.memory-limit.enabled` | Show memory limit field (runtime-editable) | false |
 | `container.port-mapping.enabled` | Enable auto port mapping | false |
 | `container.port-mapping.host-port-start` | Starting host port | 10000 |
 | `repository.env-keys.<repo>` | Pre-configured env vars | — |
 | `repository.hidden-env.<repo>` | Hidden env vars | — |
+| `repository.database-sources.<repo>` | Other repositories whose databases a container may use | — |
+| `repository.pg-connection-env.<repo>` | Env vars that point a container at this repository's PostgreSQL server | — |
 | `repository.java-opts-var.<repo>` | Java opts env var name | — |
 | `repository.container-ports.<repo>` | Ports to map | — |
 | `repository.port-paths.<repo>` | Port:path pairs | — |

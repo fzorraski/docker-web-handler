@@ -135,6 +135,15 @@ public class UpgradeContainerUseCase {
             String shortId = request.getContainerId();
             ContainerExpiration oldExpiration = expirationRepository.findByContainerId(shortId)
                     .orElse(null);
+            // Where the database lives: the image repository's server, unless the
+            // container was created with a database borrowed from another one. The
+            // label covers containers that have no expiration record.
+            String labelledDatabaseRepository =
+                    labels != null ? labels.get(Constants.DATABASE_REPOSITORY_LABEL) : null;
+            String databaseRepository = oldExpiration != null && oldExpiration.getRepository() != null
+                    ? oldExpiration.databaseRepositoryOrOwn()
+                    : labelledDatabaseRepository != null && !labelledDatabaseRepository.isBlank()
+                            ? labelledDatabaseRepository : repository;
 
             String tag = request.hasTagChange() ? request.getNewTag() : extractCurrentTag(inspect);
 
@@ -168,7 +177,7 @@ public class UpgradeContainerUseCase {
             // Migration-only mode: no need to recreate container
             if (!request.hasTagChange() && request.hasMigration()) {
                 eventSink.accept(ContainerEvent.info("Running Migration", "Running migration on existing container..."));
-                runMigration(request, repository, oldExpiration, eventSink, cancelled);
+                runMigration(request, repository, databaseRepository, oldExpiration, eventSink, cancelled);
                 eventSink.accept(ContainerEvent.success("Complete",
                         "Migration completed successfully on container '" + containerName + "'."));
                 broadcaster.notifyChange();
@@ -264,7 +273,7 @@ public class UpgradeContainerUseCase {
             if (request.hasMigration()) {
                 eventSink.accept(ContainerEvent.info("Running Migration", "Running database migration..."));
                 try {
-                    boolean ok = runMigration(request, repository, oldExpiration, eventSink, cancelled);
+                    boolean ok = runMigration(request, repository, databaseRepository, oldExpiration, eventSink, cancelled);
                     if (!ok) migrationFailed = true;
                 } catch (Exception e) {
                     migrationFailed = true;
@@ -296,11 +305,12 @@ public class UpgradeContainerUseCase {
                 if (expiresAt != null) {
                     // carry the arming actor/tenant over: the upgrade must not
                     // re-attribute a pending database deletion to the upgrader
-                    expirationService.schedule(newShortId, newFullId, expiresAt, repo, dbName, deleteDb,
+                    expirationService.schedule(newShortId, newFullId, expiresAt, repo,
+                            oldExpiration.getDatabaseRepository(), dbName, deleteDb,
                             oldExpiration.getDeletionArmedBy(), oldExpiration.getTenantId());
                 } else if (dbName != null && !dbName.isBlank()) {
-                    expirationService.saveMetadata(newShortId, newFullId, repo, dbName,
-                            oldExpiration.getTenantId());
+                    expirationService.saveMetadata(newShortId, newFullId, repo,
+                            oldExpiration.getDatabaseRepository(), dbName, oldExpiration.getTenantId());
                 }
             }
 
@@ -311,7 +321,7 @@ public class UpgradeContainerUseCase {
             String effectiveDbName = oldExpiration != null
                     ? oldExpiration.getDatabaseName()
                     : (labels != null ? labels.get(Constants.DATABASE_NAME_LABEL) : null);
-            usageTracker.markUsed(repository, effectiveDbName);
+            usageTracker.markUsed(databaseRepository, effectiveDbName);
 
             // Transfer schedules
             schedulingService.transferSchedules(shortId, newShortId);
@@ -337,15 +347,20 @@ public class UpgradeContainerUseCase {
         }
     }
 
+    /**
+     * {@code repository} is the image's (migration scripts follow the application);
+     * {@code databaseRepository} is the server the database lives on, which differs
+     * only for a container created with a borrowed database.
+     */
     private boolean runMigration(UpgradeContainerRequest request, String repository,
-                                 ContainerExpiration expiration, Consumer<ContainerEvent> eventSink,
+                                 String databaseRepository, ContainerExpiration expiration, Consumer<ContainerEvent> eventSink,
                                  AtomicBoolean cancelled) {
         String databaseName = expiration != null ? expiration.getDatabaseName() : null;
         if (databaseName == null || databaseName.isBlank()) {
             eventSink.accept(ContainerEvent.info("Running Migration", "No database associated, skipping migration."));
             return true;
         }
-        if (!databaseService.hasDatabaseConfig(repository)) {
+        if (!databaseService.hasDatabaseConfig(databaseRepository)) {
             eventSink.accept(ContainerEvent.info("Running Migration", "No database config for repository, skipping migration."));
             return true;
         }
@@ -354,7 +369,7 @@ public class UpgradeContainerUseCase {
         // it is fenced like an overwrite; API mode runs curated scripts and stays
         // open - upgrading a container's schema is exactly what it is for
         if ("MANUAL".equals(request.getMigrationMode())) {
-            switch (deletionPolicy.overwriteVerdict(repository, databaseName)) {
+            switch (deletionPolicy.overwriteVerdict(databaseRepository, databaseName)) {
                 case PROTECTED -> {
                     eventSink.accept(ContainerEvent.error("Running Migration",
                             "Database '" + databaseName + "' is protected; manual migration SQL cannot"
@@ -371,13 +386,13 @@ public class UpgradeContainerUseCase {
             }
         }
 
-        String pgImage = databaseService.getContainerImage(repository);
-        DatabasePort.PgConnectionInfo pgInfo = databaseService.getConnectionInfo(repository);
+        String pgImage = databaseService.getContainerImage(databaseRepository);
+        DatabasePort.PgConnectionInfo pgInfo = databaseService.getConnectionInfo(databaseRepository);
 
         return migrationService.orchestrateMigration(
                 request.getMigrationMode(), request.getMigrationSql(),
                 request.getMigrationSourceVersion(), request.getMigrationTargetVersion(),
-                repository, databaseName, pgImage, pgInfo, eventSink, cancelled);
+                repository, databaseRepository, databaseName, pgImage, pgInfo, eventSink, cancelled);
     }
 
     private HostConfig buildHostConfig(Long memoryBytes, List<Integer> containerPorts,

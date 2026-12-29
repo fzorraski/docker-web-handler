@@ -77,7 +77,7 @@ public class CiEnvironmentUseCase {
                 .ifPresent(error -> { throw new InvalidInputException(error); });
 
         String dbName = expirationService.getDatabaseName(containerId);
-        String repository = expirationService.getRepository(containerId);
+        String repository = expirationService.getDatabaseRepository(containerId);
 
         List<ContainerEvent> events = new ArrayList<>();
         removeContainerUseCase.execute(containerId, events::add);
@@ -127,7 +127,7 @@ public class CiEnvironmentUseCase {
         health.setContainerRunning(running);
         health.setContainerStatus(container.getStatus());
 
-        String repository = expirationService.getRepository(containerId);
+        String repository = expirationService.getDatabaseRepository(containerId);
         String dbName = expirationService.getDatabaseName(containerId);
         if (repository != null && dbName != null && databaseService.hasDatabaseConfig(repository)) {
             try {
