@@ -72,6 +72,24 @@ describe('SettingsTab grouping and dependencies', () => {
     expect(headers).toEqual(['settings.categories.terminal', 'settings.categories.audit'])
   })
 
+  it('opens the section the page asks for, reports the one picked, and ignores an unknown one', async () => {
+    const list = [
+      number('auditRetentionDays', 'audit', null, 0),
+      onFlag('terminalEnabled', 'terminal', true),
+    ]
+    mockList.mockResolvedValue(list)
+    const onSectionChange = vi.fn()
+    const { rerender } = render(<SettingsTab section="audit" onSectionChange={onSectionChange} />)
+    expect(await screen.findByText('settings.keys.auditRetentionDays')).toBeInTheDocument()
+    expect(screen.queryByText('settings.keys.terminalEnabled')).toBeNull()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'settings.categories.terminal' }))
+    expect(onSectionChange).toHaveBeenCalledWith('terminal')
+
+    rerender(<SettingsTab section="no-such-section" onSectionChange={onSectionChange} />)
+    expect(screen.getByText('settings.keys.terminalEnabled')).toBeInTheDocument()
+  })
+
   it('shows one category at a time and keeps an unsaved draft across tabs', async () => {
     mockList.mockResolvedValue([
       number('auditRetentionDays', 'audit', null, 0),

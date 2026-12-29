@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useContributePageCommands } from '../utils/paletteRegistry'
 import type { ManagedDatabaseInfo, ServerHealth, DatabaseHealthInfo, DatabaseActivity, DatabaseTableStats, DatabaseDump, DatabaseSnapshot, TopQuery } from '../types'
 import {
   getManagedDatabaseRepositories,
@@ -233,6 +234,11 @@ export default function DatabasesTab() {
 
   const safeActiveRepo = activeRepo < repositories.length ? activeRepo : 0
   const currentRepo = repositories[safeActiveRepo] ?? ''
+  // Ctrl+Space reaches each repository's databases. The list is the one the backend returned
+  // to this caller, already narrowed to the repositories their tenants may use.
+  useContributePageCommands('databases', t('database.databasesTab'), repositories.length > 1
+    ? repositories.map((repo, index) => ({ id: repo, label: repo, run: () => setActiveRepo(index) }))
+    : [])
 
   const loadDatabases = useCallback(() => {
     if (!currentRepo) return

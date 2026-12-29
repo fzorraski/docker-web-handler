@@ -48,6 +48,7 @@ const en = {
     language: 'Language',
     settings: 'Settings',
     palette: {
+      database: { databases: 'Live databases', backups: 'Backups', snapshots: 'Snapshots', scripts: 'Post-restore scripts' },
       title: 'Go to…',
       placeholder: 'Search pages and settings',
       pages: 'Pages',

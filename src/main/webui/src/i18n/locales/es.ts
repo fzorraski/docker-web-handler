@@ -50,6 +50,7 @@ const es: typeof en = {
     language: 'Idioma',
     settings: 'Configuración',
     palette: {
+      database: { databases: 'Bases de datos activas', backups: 'Backups', snapshots: 'Snapshots', scripts: 'Scripts posrestauración' },
       title: 'Ir a…',
       placeholder: 'Buscar páginas y configuración',
       pages: 'Páginas',

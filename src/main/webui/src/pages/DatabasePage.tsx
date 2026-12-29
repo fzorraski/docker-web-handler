@@ -75,6 +75,8 @@ import {
 } from '@mui/material'
 import { Search, Delete, CloudUpload, Download, Restore, Timer, Storage, InsertDriveFile, CameraAlt, InfoOutlined, HelpOutline, CleaningServices, Warning, Edit, Close, Dns, Share, Code } from '@mui/icons-material'
 import { pageContainerSx } from '../utils/pageLayout'
+import { useSearchParams } from 'react-router-dom'
+import { databaseTabs, resolveSubPage, type DatabaseTabId } from '../utils/subPages'
 
 type PendingDelete =
   | { kind: 'dump'; dump: DatabaseDump }
@@ -100,21 +102,22 @@ export default function DatabasePage() {
   const snapTableRef = useRef<HTMLDivElement>(null)
   useStickyHeader(dumpTableRef)
   useStickyHeader(snapTableRef)
-  const [activeTabIndex, setActiveTabIndex] = useState(0)
   const [dbManagedEnabled, setDbManagedEnabled] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
 
   // null until the backend confirms the post-restore scripts feature is on
   const [scriptRepositories, setScriptRepositories] = useState<string[] | null>(null)
 
-  type TabId = 'databases' | 'backups' | 'snapshots' | 'scripts'
-  const tabOrder: TabId[] = useMemo(() => [
-    ...(dbManagedEnabled ? ['databases' as const] : []),
-    'backups',
-    'snapshots',
-    ...(canManageScripts && scriptRepositories !== null ? ['scripts' as const] : []),
-  ], [dbManagedEnabled, canManageScripts, scriptRepositories])
-  const activeTab = tabOrder[activeTabIndex] ?? tabOrder[0]
+  const tabOrder: DatabaseTabId[] = useMemo(() => databaseTabs({
+    managedEnabled: dbManagedEnabled, canManageScripts, scriptsEnabled: scriptRepositories !== null,
+  }), [dbManagedEnabled, canManageScripts, scriptRepositories])
+  // The tab lives in the address (?tab=), so Ctrl+Space and links can open one directly. A tab
+  // the caller may not see, or one whose feature is off, falls back to the first available.
+  // Until someone picks a tab the first one shows, which changes once the feature checks answer.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const activeTab = resolveSubPage(searchParams.get('tab'), tabOrder) ?? 'backups'
+  const activeTabIndex = tabOrder.indexOf(activeTab)
+  const setActiveTabIndex = (index: number) => setSearchParams({ tab: tabOrder[index] }, { replace: true })
 
   // --- Dumps state ---
   const [dumps, setDumps] = useState<DatabaseDump[]>([])

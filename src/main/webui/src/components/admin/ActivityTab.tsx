@@ -7,6 +7,7 @@ import { Refresh, Download } from '@mui/icons-material'
 import { MobileDatePicker } from '@mui/x-date-pickers/MobileDatePicker'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useTranslation } from 'react-i18next'
+import { ACTIVITY_VIEWS, resolveSubPage } from '../../utils/subPages'
 import { useNotification } from '../NotificationProvider'
 import { useTenants } from '../../hooks/useTenants'
 import { toCsv, downloadCsv } from '../../utils/csv'
@@ -30,12 +31,20 @@ function toIsoDate(value: Dayjs | null): string | undefined {
   return value && value.isValid() ? value.format('YYYY-MM-DD') : undefined
 }
 
-export default function ActivityTab() {
+interface Props {
+  /** The view to show, when the page keeps it in the address; unknown or absent = the overview. */
+  view?: string | null
+  onViewChange?: (view: string) => void
+}
+
+export default function ActivityTab({ view: requestedView, onViewChange }: Props = {}) {
   const { t } = useTranslation()
   const { notify } = useNotification()
   const tenants = useTenants()
 
-  const [view, setView] = useState<View>('overview')
+  const [localView, setLocalView] = useState<View>('overview')
+  const view: View = resolveSubPage(requestedView ?? localView, ACTIVITY_VIEWS) ?? 'overview'
+  const setView = (value: View) => { setLocalView(value); onViewChange?.(value) }
   const [overview, setOverview] = useState<ActivityOverview | null>(null)
   const [loading, setLoading] = useState(true)
   const [active, setActive] = useState(true)

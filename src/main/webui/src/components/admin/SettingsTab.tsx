@@ -41,7 +41,13 @@ export function isContainerPath(value: string): boolean {
   return v !== '/' && v.length <= 4096 && !v.includes('..') && /^\/[A-Za-z0-9/_.-]+$/.test(v)
 }
 
-export default function SettingsTab() {
+interface Props {
+  /** The sub-tab to show, when the page keeps it in the address; unknown or absent = the first. */
+  section?: string | null
+  onSectionChange?: (section: string) => void
+}
+
+export default function SettingsTab({ section, onSectionChange }: Props = {}) {
   const { t } = useTranslation()
   const { notify } = useNotification()
   const [settings, setSettings] = useState<RuntimeSetting[]>([])
@@ -52,7 +58,8 @@ export default function SettingsTab() {
   const groups = useMemo(() => buildSettingGroups(settings), [settings])
   // One sub-tab per category. Drafts live above the tabs, so switching keeps unsaved edits.
   const [category, setCategory] = useState<string | null>(null)
-  const activeCategory = groups.some((g) => g.category === category) ? category : groups[0]?.category ?? null
+  const wanted = section ?? category
+  const activeCategory = groups.some((g) => g.category === wanted) ? wanted : groups[0]?.category ?? null
 
   const load = useCallback(async () => {
     try {
@@ -110,7 +117,7 @@ export default function SettingsTab() {
       </Typography>
       <Tabs
         value={activeCategory ?? false}
-        onChange={(_, value: string) => setCategory(value)}
+        onChange={(_, value: string) => { setCategory(value); onSectionChange?.(value) }}
         variant="scrollable"
         scrollButtons="auto"
         sx={{ mb: 1, borderBottom: 1, borderColor: 'divider', minHeight: 40, '& .MuiTab-root': { minHeight: 40, textTransform: 'none' } }}

@@ -50,6 +50,7 @@ const ptBR: typeof en = {
     language: 'Idioma',
     settings: 'Configurações',
     palette: {
+      database: { databases: 'Bancos de dados ativos', backups: 'Backups', snapshots: 'Snapshots', scripts: 'Scripts pós-restauração' },
       title: 'Ir para…',
       placeholder: 'Buscar páginas e configurações',
       pages: 'Páginas',

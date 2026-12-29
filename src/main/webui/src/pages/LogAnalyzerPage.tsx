@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useContributePageCommands } from '../utils/paletteRegistry'
 import {
   Box, Typography, Button, Paper, Tabs, Tab,
   Chip, IconButton, Menu, MenuItem, ListItemIcon, ListItemText,
@@ -555,6 +556,11 @@ export default function LogAnalyzerPage() {
     }
     return list
   }, [selected, t, presetObj, handleJumpToLine])
+
+  // Ctrl+Space reaches the tabs of the analysis on screen; with none selected there are none.
+  useContributePageCommands('logs', t('navbar.logs'), tabs.map((tab, index) => ({
+    id: tab.key, label: tab.label, run: () => setActiveTab(index),
+  })))
 
   const rawLogTabIndex = useMemo(() => tabs.findIndex(t => t.key === 'rawLog'), [tabs])
   const insightsTabIndex = useMemo(() => tabs.findIndex(t => t.key === 'insights'), [tabs])

@@ -13,6 +13,12 @@ import { useTranslation } from 'react-i18next'
 import { isDumpEnabled } from '../services/dumpService'
 import { isSchedulingEnabled } from '../services/scheduleService'
 import { isLogAnalyzerEnabled } from '../services/logAnalyzerService'
+import { isManagedDatabasesEnabled } from '../services/managedDatabaseService'
+import { getScriptRepositories } from '../services/postRestoreScriptService'
+import { usePageCommands } from '../utils/paletteRegistry'
+import { buildSettingGroups } from '../utils/settingsTree'
+import { listSettings } from '../services/settingsService'
+import { ACTIVITY_VIEWS, adminTabs, databaseTabs, subPagePath } from '../utils/subPages'
 import { useThemeMode } from './ThemeModeProvider'
 import { useAuth } from './AuthProvider'
 import { P } from '../utils/permissions'
@@ -35,6 +41,8 @@ export default function Navbar() {
   const [dumpEnabled, setDumpEnabled] = useState(false)
   const [schedulingEnabled, setSchedulingEnabled] = useState(false)
   const [logAnalyzerEnabled, setLogAnalyzerEnabled] = useState(false)
+  const [dbManagedEnabled, setDbManagedEnabled] = useState(false)
+  const [scriptsEnabled, setScriptsEnabled] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [accountAnchor, setAccountAnchor] = useState<HTMLElement | null>(null)
   const [changePwOpen, setChangePwOpen] = useState(false)
@@ -57,6 +65,41 @@ export default function Navbar() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // What the Database page's tabs depend on, for the palette. Asked only by who can open the
+  // page, and again when a permission changes mid-session, as the page itself does.
+  const canDatabaseView = hasPermission(P.DATABASE_VIEW)
+  const canManageScripts = rbacEnabled && hasPermission(P.POST_RESTORE_SCRIPTS_MANAGE)
+  useEffect(() => {
+    if (!canDatabaseView) {
+      setDbManagedEnabled(false)
+      return
+    }
+    isManagedDatabasesEnabled().then(setDbManagedEnabled).catch(() => setDbManagedEnabled(false))
+  }, [canDatabaseView])
+  useEffect(() => {
+    if (!canDatabaseView || !canManageScripts) {
+      setScriptsEnabled(false)
+      return
+    }
+    getScriptRepositories().then((r) => setScriptsEnabled(r.enabled)).catch(() => setScriptsEnabled(false))
+  }, [canDatabaseView, canManageScripts])
+
+  // The sub-tabs of Administration > Settings are the groups the backend returns, so the
+  // palette lists those and no fixed set. Asked when the palette opens, by who holds
+  // SYSTEM_CONFIG: the list is of no use to the bar itself.
+  const canSystemConfig = rbacEnabled && hasPermission(P.SYSTEM_CONFIG)
+  const [settingsSections, setSettingsSections] = useState<string[]>([])
+  useEffect(() => {
+    if (!canSystemConfig) {
+      setSettingsSections([])
+      return
+    }
+    if (!paletteOpen) return
+    listSettings()
+      .then((settings) => setSettingsSections(buildSettingGroups(settings).map((group) => group.category)))
+      .catch(() => setSettingsSections([]))
+  }, [canSystemConfig, paletteOpen])
 
   // the compare page reads the analyses, so it needs LOGS_VIEW as well as its own permission
   const logItems = logAnalyzerEnabled && hasPermission(P.LOGS_VIEW) ? [
@@ -90,11 +133,49 @@ export default function Navbar() {
   // The open group menu and the button it hangs from.
   const [groupMenu, setGroupMenu] = useState<{ anchor: HTMLElement; item: NavItem } | null>(null)
 
-  // What Ctrl+Space offers: every page of the bar (groups opened up) and the settings menu.
+  // The tabs inside the pages, each under its page's name. A page that is not in the bar
+  // (feature off, or no permission) brings none, and each tab passes the same rule its page
+  // applies (utils/subPages): the palette is a shortcut, never a way around the menu.
+  const pageCommands = usePageCommands()
+  const pageInBar = (path: string) => navItems.some((item) => item.path === path)
+  const subPageCommands: PaletteCommand[] = [
+    ...(pageInBar('/database') ? databaseTabs({
+      managedEnabled: dbManagedEnabled,
+      canManageScripts,
+      scriptsEnabled,
+    }).map((tab) => ({
+      id: `database:${tab}`, label: t(`navbar.palette.database.${tab}`), group: t('navbar.database'),
+      run: () => navigate(subPagePath('/database', tab)),
+    })) : []),
+    ...(pageInBar('/admin') ? adminTabs(hasPermission).flatMap((tab) => [
+      {
+        id: `admin:${tab}`, label: t(`admin.tabs.${tab}`), group: t('navbar.admin'),
+        run: () => navigate(subPagePath('/admin', tab)),
+      },
+      ...(tab === 'settings' ? settingsSections.map((section) => ({
+        id: `admin:settings:${section}`,
+        label: `${t('admin.tabs.settings')}: ${t(`settings.categories.${section}` as never, { defaultValue: section })}`,
+        group: t('navbar.admin'),
+        run: () => navigate(subPagePath('/admin', tab, section)),
+      })) : []),
+      ...(tab === 'activity' ? ACTIVITY_VIEWS.map((view) => ({
+        id: `admin:activity:${view}`,
+        label: `${t('admin.tabs.activity')}: ${t(`activity.views.${view}`)}`,
+        group: t('navbar.admin'),
+        run: () => navigate(subPagePath('/admin', tab, view)),
+      })) : []),
+    ]) : []),
+  ]
+
+  // What Ctrl+Space offers: every page of the bar (groups opened up), the tabs inside them
+  // and the settings menu.
   const paletteCommands: PaletteCommand[] = [
     ...navItems.flatMap((item) => item.children ?? [item]).map((item) => ({
       id: `page:${item.path}`, label: item.label, group: t('navbar.palette.pages'), run: () => navigate(item.path),
     })),
+    ...subPageCommands,
+    // what the open page adds: the tabs that depend on what it has loaded
+    ...pageCommands,
     ...LANGUAGES.map((lang) => ({
       id: `language:${lang.code}`, label: `${t('navbar.language')}: ${lang.label}`, group: t('navbar.settings'),
       run: () => { void i18n.changeLanguage(lang.code) },

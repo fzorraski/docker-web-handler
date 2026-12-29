@@ -1,4 +1,5 @@
 import { Fragment, useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useContributePageCommands } from '../utils/paletteRegistry'
 import {
   Alert, Autocomplete, Box, Button, Chip, IconButton, LinearProgress, ToggleButton, ToggleButtonGroup, Paper, Stack, Tab, Table, TableHead, TableRow, TableCell, TableBody,
   TableContainer, TableSortLabel, Tabs, TextField, Tooltip, Typography,
@@ -386,6 +387,12 @@ export default function StatsComparisonPage() {
   // Decided on what was loaded, not on what is shown: with Screens chosen and no screen in
   // common the tabs (and the way back to API calls) must stay.
   const hasData = !!exportA && !!exportB && exportA.endpoints.length + exportB.endpoints.length > 0
+  // Ctrl+Space reaches the three views once there is a comparison to show.
+  useContributePageCommands('compare', t('navbar.compare'), hasData ? [
+    { id: 'endpoints', label: screens ? t('logAnalyzer.insights.sourceScreens') : t('logAnalyzer.compare.tabEndpoints'), run: () => setTab('endpoints') },
+    { id: 'timeline', label: t('logAnalyzer.compare.tabTimeline'), run: () => setTab('timeline') },
+    { id: 'usageMix', label: t('logAnalyzer.compare.tabUsageMix'), run: () => setTab('usageMix') },
+  ] : [])
   const itemLabel = screens ? t('logAnalyzer.compare.colScreen') : 'Endpoint'
   const itemsLabel = screens ? t('logAnalyzer.insights.sourceScreens') : t('logAnalyzer.compare.endpoints')
   const onSourceChange = (next: InsightsSource) => { setChosenSource(next); setDayA(null); setDayB(null); clearWindow() }

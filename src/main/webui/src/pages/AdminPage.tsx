@@ -4,6 +4,7 @@ import {
   Group, AdminPanelSettings, Tune, Workspaces, History, Insights,
 } from '@mui/icons-material'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router-dom'
 import HeroBanner from '../components/HeroBanner'
 import { useNotification } from '../components/NotificationProvider'
 import { useAuth } from '../components/AuthProvider'
@@ -20,12 +21,11 @@ import RolesTab from '../components/admin/RolesTab'
 import TenantsTab from '../components/admin/TenantsTab'
 import { type AdminActor, canActOnRole } from '../components/admin/adminTableUtils'
 import { pageContainerSx } from '../utils/pageLayout'
+import { adminTabs, resolveSubPage, type AdminTabId } from '../utils/subPages'
 
 const SettingsTab = lazy(() => import('../components/admin/SettingsTab'))
 const AuditTab = lazy(() => import('../components/admin/AuditTab'))
 const ActivityTab = lazy(() => import('../components/admin/ActivityTab'))
-
-type AdminTab = 'users' | 'roles' | 'tenants' | 'audit' | 'activity' | 'settings'
 
 export default function AdminPage() {
   const { t } = useTranslation()
@@ -37,7 +37,14 @@ export default function AdminPage() {
   const canTenantsViewAll = hasPermission(P.TENANTS_VIEW_ALL) || canSystemConfig
   const myTenants = currentUser?.tenants ?? []
 
-  const [activeTab, setActiveTab] = useState<AdminTab>('users')
+  // The tab lives in the address (?tab=, and ?section= inside it), so Ctrl+Space and links can
+  // open one directly. A tab the caller may not see falls back to the first one they may.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const allowedTabs = adminTabs(hasPermission)
+  const activeTab: AdminTabId = resolveSubPage(searchParams.get('tab'), allowedTabs) ?? 'users'
+  const section = searchParams.get('section')
+  const setActiveTab = (tab: AdminTabId) => setSearchParams({ tab }, { replace: true })
+  const setSection = (value: string) => setSearchParams({ tab: activeTab, section: value }, { replace: true })
   const [users, setUsers] = useState<AppUser[]>([])
   const [roles, setRoles] = useState<AppRole[]>([])
   const [tenants, setTenants] = useState<Tenant[]>([])
@@ -205,13 +212,13 @@ export default function AdminPage() {
 
         {canSystemConfig && activeTab === 'activity' && (
           <Suspense fallback={<CircularProgress size={28} sx={{ display: 'block', mx: 'auto', my: 4 }} />}>
-            <ActivityTab />
+            <ActivityTab view={section} onViewChange={setSection} />
           </Suspense>
         )}
 
         {canSystemConfig && activeTab === 'settings' && (
           <Suspense fallback={<CircularProgress size={28} sx={{ display: 'block', mx: 'auto', my: 4 }} />}>
-            <SettingsTab />
+            <SettingsTab section={section} onSectionChange={setSection} />
           </Suspense>
         )}
       </Box>
