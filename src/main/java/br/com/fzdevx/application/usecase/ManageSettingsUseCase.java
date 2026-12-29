@@ -3,8 +3,10 @@ package br.com.fzdevx.application.usecase;
 import br.com.fzdevx.application.port.AuditLogger;
 import br.com.fzdevx.application.port.SettingsRepository;
 import br.com.fzdevx.domain.exception.InvalidInputException;
+import br.com.fzdevx.domain.model.RuntimeSettingKey;
 import br.com.fzdevx.domain.model.RuntimeSettings;
 import br.com.fzdevx.domain.shared.InputValidator;
+import br.com.fzdevx.domain.shared.TerminalInitCommands;
 import br.com.fzdevx.infrastructure.config.RuntimeSettingsService;
 import br.com.fzdevx.infrastructure.persistence.AuditRetentionService;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -22,9 +24,11 @@ public class ManageSettingsUseCase {
     private static final int MAX_ANALYSIS_EVENTS = 1_000_000;
     /** Log analyses kept in memory at once: each one holds its lines and events. */
     private static final int MAX_LOG_ANALYSES = 50;
-
     /** Upload size of one log file, in MB: under the 5 GB the whole request may carry. */
     private static final int MAX_LOG_FILE_SIZE_MB = 5_000;
+
+    /** The wait holds the thread that opened the terminal, so it stays short. */
+    private static final int MAX_INIT_COMMAND_DELAY_MS = 10_000;
 
     @Inject
     SettingsRepository settingsRepository;
@@ -48,14 +52,14 @@ public class ManageSettingsUseCase {
             throw new InvalidInputException("No settings provided.");
         }
         RuntimeSettings settings = settingsRepository.get();
-        String imageListsBefore = imageListsSnapshot(changes.keySet());
+        String auditedBefore = auditedValuesSnapshot(changes.keySet());
         for (Map.Entry<String, Object> change : changes.entrySet()) {
             apply(settings, change.getKey(), change.getValue());
         }
         settingsRepository.save(settings);
         runtimeSettingsService.invalidate();
         auditLogger.log("SETTINGS_UPDATE", String.join(",", changes.keySet()),
-                imageListsChange(imageListsBefore, changes.keySet()));
+                auditedValuesChange(auditedBefore, changes.keySet()));
         if (changes.containsKey("auditRetentionDays")) {
             auditRetentionService.cleanupNow();
         }
@@ -65,20 +69,21 @@ public class ManageSettingsUseCase {
     /** Removes an override so the application.properties default applies again. */
     public synchronized List<Map<String, Object>> reset(String key) {
         RuntimeSettings settings = settingsRepository.get();
-        String imageListsBefore = imageListsSnapshot(List.of(key));
+        String auditedBefore = auditedValuesSnapshot(List.of(key));
         apply(settings, key, null);
         settingsRepository.save(settings);
         runtimeSettingsService.invalidate();
-        auditLogger.log("SETTINGS_RESET", key, imageListsChange(imageListsBefore, List.of(key)));
+        auditLogger.log("SETTINGS_RESET", key, auditedValuesChange(auditedBefore, List.of(key)));
         return runtimeSettingsService.describe();
     }
 
     /**
-     * The effective protected/hidden image lists, when one of them is among the keys being
-     * changed; null otherwise. Unlike a toggle, a list change cannot be read back from the key
-     * name alone, and clearing one exposes infrastructure containers.
+     * The effective protected/hidden image lists and the runtime terminal init commands, when
+     * one of them is among the keys being changed; null otherwise. Unlike a toggle, these
+     * changes cannot be read back from the key name alone: clearing a list exposes
+     * infrastructure containers, and an init command is typed into every user's terminal.
      */
-    private String imageListsSnapshot(java.util.Collection<String> keys) {
+    private String auditedValuesSnapshot(java.util.Collection<String> keys) {
         StringBuilder out = new StringBuilder();
         if (keys.contains("protectedImages")) {
             out.append("protectedImages=[").append(String.join(",", runtimeSettingsService.getProtectedImages())).append(']');
@@ -87,11 +92,15 @@ public class ManageSettingsUseCase {
             if (!out.isEmpty()) out.append(' ');
             out.append("hiddenImages=[").append(String.join(",", runtimeSettingsService.getHiddenImages())).append(']');
         }
+        if (keys.contains("terminalInitCommands")) {
+            if (!out.isEmpty()) out.append(' ');
+            out.append("terminalInitCommands=").append(runtimeSettingsService.getTerminalInitCommandOverrides());
+        }
         return out.isEmpty() ? null : out.toString();
     }
 
-    private String imageListsChange(String before, java.util.Collection<String> keys) {
-        return before == null ? null : before + " -> " + imageListsSnapshot(keys);
+    private String auditedValuesChange(String before, java.util.Collection<String> keys) {
+        return before == null ? null : before + " -> " + auditedValuesSnapshot(keys);
     }
 
     private void apply(RuntimeSettings settings, String key, Object value) {
@@ -105,6 +114,10 @@ public class ManageSettingsUseCase {
             case "terminalImageUploadPath" -> settings.setTerminalImageUploadPath(asContainerPath(key, value));
             case "terminalImagePathTemplate" -> settings.setTerminalImagePathTemplate(asPathTemplate(key, value));
             case "terminalFileAttachmentEnabled" -> settings.setTerminalFileAttachmentEnabled(asBoolean(key, value));
+            case "terminalInitCommands" -> settings.setTerminalInitCommands(asInitCommands(key, value));
+            // 0 = type the commands at once
+            case "terminalInitCommandDelayMs" ->
+                    settings.setTerminalInitCommandDelayMs(asInteger(key, value, 0, MAX_INIT_COMMAND_DELAY_MS));
             case "logAnalyzerEnabled" -> settings.setLogAnalyzerEnabled(asBoolean(key, value));
             case "logAnalyzerWildflyRequestPerThread" ->
                     settings.setLogAnalyzerWildflyRequestPerThread(asBoolean(key, value));
@@ -124,7 +137,22 @@ public class ManageSettingsUseCase {
             case "sessionTimeoutMinutes" -> settings.setSessionTimeoutMinutes(asInteger(key, value));
             // 0 = keep audit entries forever
             case "auditRetentionDays" -> settings.setAuditRetentionDays(asInteger(key, value, 0));
-            default -> throw new InvalidInputException("Unknown setting: " + key);
+            default -> applyRegistered(settings, key, value);
+        }
+    }
+
+    /** A setting of the {@link RuntimeSettingKey} registry: validated by its own rule, stored as text. */
+    private void applyRegistered(RuntimeSettings settings, String key, Object value) {
+        RuntimeSettingKey setting = RuntimeSettingKey.byKey(key)
+                .orElseThrow(() -> new InvalidInputException("Unknown setting: " + key));
+        if (value == null) {
+            settings.getValues().remove(key);
+            return;
+        }
+        try {
+            settings.getValues().put(key, setting.toStored(value));
+        } catch (IllegalArgumentException e) {
+            throw new InvalidInputException("Setting '" + key + "' " + e.getMessage());
         }
     }
 
@@ -167,6 +195,23 @@ public class ManageSettingsUseCase {
             return java.util.Arrays.stream(text.split(","))
                     .map(String::trim).filter(entry -> !entry.isEmpty()).distinct()
                     .collect(java.util.stream.Collectors.joining(","));
+        }
+        throw new InvalidInputException("Setting '" + key + "' expects a text value.");
+    }
+
+    /**
+     * One {@code image=command;command} line per image, stored in canonical form. Text with no
+     * line left is stored as "no override": an empty map changes nothing, so it must not show
+     * as overridden.
+     */
+    private String asInitCommands(String key, Object value) {
+        if (value == null) return null;
+        if (value instanceof String text) {
+            TerminalInitCommands.validate(text).ifPresent(error -> {
+                throw new InvalidInputException("Setting '" + key + "': " + error);
+            });
+            String normalized = TerminalInitCommands.normalize(text);
+            return normalized.isEmpty() ? null : normalized;
         }
         throw new InvalidInputException("Setting '" + key + "' expects a text value.");
     }

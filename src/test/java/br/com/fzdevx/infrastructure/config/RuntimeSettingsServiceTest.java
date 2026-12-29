@@ -41,9 +41,8 @@ class RuntimeSettingsServiceTest {
         service.terminalImageUploadEnabledDefault = false;
         service.terminalImageUploadPathDefault = "/tmp";
         service.terminalImagePathTemplateDefault = java.util.Optional.of("{path}");
-        service.terminalImageMaxSizeMbDefault = 10;
         service.terminalFileAttachmentEnabledDefault = false;
-        service.terminalFileAttachmentMaxSizeMbDefault = 25;
+        service.terminalInitCommandDelayMsDefault = 300;
         service.logAnalyzerEnabledDefault = false;
         service.protectedImagesDefault = java.util.Optional.of(List.of("postgres", " myorg/app:1.0 "));
         service.hiddenImagesDefault = java.util.Optional.empty();
@@ -143,7 +142,7 @@ class RuntimeSettingsServiceTest {
 
         List<Map<String, Object>> described = service.describe();
 
-        assertEquals(20, described.size());
+        assertEquals(22 + br.com.fzdevx.domain.model.RuntimeSettingKey.values().length, described.size());
         Map<String, Object> maxSessions = described.stream()
                 .filter(e -> "terminalMaxSessions".equals(e.get("key")))
                 .findFirst().orElseThrow();
@@ -176,6 +175,8 @@ class RuntimeSettingsServiceTest {
         // Shared by image and file attachments, so neither flag is their parent.
         expectedParent.put("terminalImageUploadPath", "terminalEnabled");
         expectedParent.put("terminalImagePathTemplate", "terminalEnabled");
+        expectedParent.put("terminalInitCommands", "terminalEnabled");
+        expectedParent.put("terminalInitCommandDelayMs", "terminalEnabled");
         expectedParent.put("protectedImages", null);
         expectedParent.put("hiddenImages", null);
         expectedParent.put("logAnalyzerEnabled", null);
@@ -187,6 +188,9 @@ class RuntimeSettingsServiceTest {
         expectedParent.put("logAnalyzerContentionMaxEvents", "logAnalyzerEnabled");
         expectedParent.put("sessionTimeoutMinutes", null);
         expectedParent.put("auditRetentionDays", null);
+        for (var setting : br.com.fzdevx.domain.model.RuntimeSettingKey.values()) {
+            expectedParent.put(setting.key(), setting.dependsOn());
+        }
         assertEquals(expectedParent.keySet(), byKey.keySet());
 
         Map<String, String> expectedCategory = Map.ofEntries(
@@ -199,6 +203,8 @@ class RuntimeSettingsServiceTest {
                 Map.entry("terminalFileAttachmentEnabled", "terminal"),
                 Map.entry("terminalImageUploadPath", "terminal"),
                 Map.entry("terminalImagePathTemplate", "terminal"),
+                Map.entry("terminalInitCommands", "terminal"),
+                Map.entry("terminalInitCommandDelayMs", "terminal"),
                 Map.entry("protectedImages", "containers"),
                 Map.entry("hiddenImages", "containers"),
                 Map.entry("logAnalyzerEnabled", "logAnalyzer"),
@@ -214,7 +220,9 @@ class RuntimeSettingsServiceTest {
         List<String> order = new java.util.ArrayList<>(byKey.keySet());
         byKey.forEach((key, entry) -> {
             assertEquals(expectedParent.get(key), entry.get("dependsOn"), key);
-            assertEquals(expectedCategory.get(key), entry.get("category"), key);
+            assertEquals(br.com.fzdevx.domain.model.RuntimeSettingKey.byKey(key)
+                    .map(br.com.fzdevx.domain.model.RuntimeSettingKey::category)
+                    .orElseGet(() -> expectedCategory.get(key)), entry.get("category"), key);
             assertNull(entry.get("disabledByProperty"), key);
             String parent = (String) entry.get("dependsOn");
             if (parent != null) {
@@ -224,12 +232,76 @@ class RuntimeSettingsServiceTest {
     }
 
     @Test
+    void registrySetting_usesOverrideThenPropertyThenBuiltInDefault() {
+        var key = br.com.fzdevx.domain.model.RuntimeSettingKey.CI_MAX_TTL_MINUTES;
+        assertEquals(480, service.intValue(key), "no Config: the default the property has in code");
+
+        org.eclipse.microprofile.config.Config config = org.mockito.Mockito.mock(org.eclipse.microprofile.config.Config.class);
+        org.mockito.Mockito.when(config.getOptionalValue(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(java.util.Optional.empty());
+        org.mockito.Mockito.when(config.getOptionalValue("ci.max-ttl-minutes", String.class))
+                .thenReturn(java.util.Optional.of(" 900 "));
+        service.config = config;
+        assertEquals(900, service.intValue(key));
+
+        stored.getValues().put(key.key(), "60");
+        service.invalidate();
+        assertEquals(60, service.intValue(key));
+
+        stored.getValues().put(key.key(), "not a number");
+        service.invalidate();
+        assertEquals(900, service.intValue(key), "an invalid stored value falls back to the property");
+
+        org.mockito.Mockito.when(config.getOptionalValue("ci.max-ttl-minutes", String.class))
+                .thenReturn(java.util.Optional.of("soon"));
+        assertEquals(480, service.intValue(key), "a property that is not a number falls back to the built-in default");
+    }
+
+    @Test
+    void registryBoolean_readsThePropertyThroughTheConfigConverter() {
+        var key = br.com.fzdevx.domain.model.RuntimeSettingKey.CONTAINER_LOG_ROTATION_ENABLED;
+        org.eclipse.microprofile.config.Config config = org.mockito.Mockito.mock(org.eclipse.microprofile.config.Config.class);
+        // what the converter yields for CONTAINER_LOG_ROTATION_ENABLED=on; as text it would parse as false
+        org.mockito.Mockito.when(config.getOptionalValue("container.log-rotation.enabled", Boolean.class))
+                .thenReturn(java.util.Optional.of(true));
+        org.mockito.Mockito.when(config.getOptionalValue("container.log-rotation.enabled", String.class))
+                .thenReturn(java.util.Optional.of("on"));
+        service.config = config;
+        assertTrue(service.booleanValue(key));
+
+        stored.getValues().put(key.key(), "false");
+        service.invalidate();
+        assertFalse(service.booleanValue(key));
+    }
+
+    @Test
+    void describe_registrySetting_carriesOptionsAndTheRestartOnlyGate() {
+        org.eclipse.microprofile.config.Config config = org.mockito.Mockito.mock(org.eclipse.microprofile.config.Config.class);
+        org.mockito.Mockito.when(config.getOptionalValue(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(java.util.Optional.empty());
+        org.mockito.Mockito.when(config.getOptionalValue("database.query.enabled", Boolean.class))
+                .thenReturn(java.util.Optional.of(true));
+        service.config = config;
+
+        Map<String, Map<String, Object>> byKey = new java.util.HashMap<>();
+        service.describe().forEach(e -> byKey.put((String) e.get("key"), e));
+
+        Map<String, Object> onFailure = byKey.get("postRestoreScriptsOnFailure");
+        assertEquals("choice", onFailure.get("type"));
+        assertEquals(List.of("stop", "continue"), onFailure.get("options"));
+        assertEquals("post-restore-scripts.enabled", onFailure.get("disabledByProperty"));
+        assertNull(byKey.get("databaseQueryTimeoutSeconds").get("disabledByProperty"));
+        assertEquals(30L, byKey.get("databaseQueryTimeoutSeconds").get("value"));
+        assertEquals(false, byKey.get("containerMemoryGuardEnabled").get("value"));
+    }
+
+    @Test
     void describe_flagsAuditRetentionWhileAuditIsDisabled() {
         service.auditEnabled = false;
 
         List<Map<String, Object>> described = service.describe();
 
-        assertEquals(20, described.size());
+        assertEquals(22 + br.com.fzdevx.domain.model.RuntimeSettingKey.values().length, described.size());
         described.forEach(e -> {
             Object gate = e.get("disabledByProperty");
             if ("auditRetentionDays".equals(e.get("key"))) assertEquals("audit.enabled", gate);

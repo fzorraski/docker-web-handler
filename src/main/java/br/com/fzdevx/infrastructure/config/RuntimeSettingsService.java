@@ -1,11 +1,14 @@
 package br.com.fzdevx.infrastructure.config;
 
 import br.com.fzdevx.application.port.SettingsRepository;
+import br.com.fzdevx.domain.model.RuntimeSettingKey;
 import br.com.fzdevx.domain.model.RuntimeSettings;
 import br.com.fzdevx.domain.shared.InputValidator;
+import br.com.fzdevx.domain.shared.TerminalInitCommands;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import org.eclipse.microprofile.config.Config;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.util.ArrayList;
@@ -26,6 +29,10 @@ public class RuntimeSettingsService {
 
     @Inject
     SettingsRepository settingsRepository;
+
+    /** Source of the property defaults of the {@link RuntimeSettingKey} settings; null in plain unit tests. */
+    @Inject
+    Config config;
 
     @ConfigProperty(name = "container.terminal.enabled", defaultValue = "false")
     boolean terminalEnabledDefault;
@@ -56,14 +63,11 @@ public class RuntimeSettingsService {
     @ConfigProperty(name = "container.terminal.upload.image.path-template")
     Optional<String> terminalImagePathTemplateDefault;
 
-    @ConfigProperty(name = "container.terminal.upload.image.max-size-mb", defaultValue = "10")
-    int terminalImageMaxSizeMbDefault;
-
     @ConfigProperty(name = "container.terminal.upload.attachment.enabled", defaultValue = "false")
     boolean terminalFileAttachmentEnabledDefault;
 
-    @ConfigProperty(name = "container.terminal.upload.attachment.max-size-mb", defaultValue = "25")
-    int terminalFileAttachmentMaxSizeMbDefault;
+    @ConfigProperty(name = "container.terminal.init-command.delay-ms", defaultValue = "300")
+    int terminalInitCommandDelayMsDefault;
 
     @ConfigProperty(name = "log.analyzer.enabled", defaultValue = "false")
     boolean logAnalyzerEnabledDefault;
@@ -156,9 +160,9 @@ public class RuntimeSettingsService {
         return override != null ? override : terminalFileAttachmentEnabledDefault;
     }
 
-    /** Size cap for files attached to the terminal. Config-only, like the image cap. */
+    /** Size cap for files attached to the terminal. */
     public int getTerminalFileAttachmentMaxSizeMb() {
-        return terminalFileAttachmentMaxSizeMbDefault;
+        return intValue(RuntimeSettingKey.TERMINAL_FILE_ATTACHMENT_MAX_SIZE_MB);
     }
 
     /** Directory inside the container where pasted/dropped images and attached files are stored. */
@@ -188,9 +192,115 @@ public class RuntimeSettingsService {
         return raw;
     }
 
-    /** Size cap for pasted/dropped images. Config-only (no runtime override), but read from here so the UI and the endpoint agree. */
+    /** Size cap for pasted/dropped images; read from here so the UI and the endpoint agree. */
     public int getTerminalImageMaxSizeMb() {
-        return terminalImageMaxSizeMbDefault;
+        return intValue(RuntimeSettingKey.TERMINAL_IMAGE_MAX_SIZE_MB);
+    }
+
+    // ---- settings of the RuntimeSettingKey registry ----
+
+    /**
+     * The effective value in stored text form: the runtime override, else the property (or its
+     * env var), else the default the property has in code. A stored value the setting cannot
+     * take (saved by a version with other limits) is skipped with a warning.
+     */
+    public String stringValue(RuntimeSettingKey setting) {
+        String override = overrides().getValues().get(setting.key());
+        if (override != null) {
+            if (setting.accepts(override)) return override;
+            Log.warnf("Stored runtime setting %s='%s' is not valid and is ignored.", setting.key(), override);
+        }
+        return defaultValue(setting);
+    }
+
+    /** The valid runtime override alone, or null: for a caller that holds its own property default. */
+    public String overrideOf(RuntimeSettingKey setting) {
+        String override = overrides().getValues().get(setting.key());
+        return override != null && setting.accepts(override) ? override : null;
+    }
+
+    public int intValue(RuntimeSettingKey setting) {
+        return Math.toIntExact(longValue(setting));
+    }
+
+    public long longValue(RuntimeSettingKey setting) {
+        return Long.parseLong(stringValue(setting).trim());
+    }
+
+    public boolean booleanValue(RuntimeSettingKey setting) {
+        return Boolean.parseBoolean(stringValue(setting));
+    }
+
+    /** The value that applies with no runtime override. */
+    String defaultValue(RuntimeSettingKey setting) {
+        if (config == null) return setting.builtInDefault();
+        if (setting.kind() == RuntimeSettingKey.Kind.BOOLEAN) {
+            // Through the config converter, as the @ConfigProperty boolean fields these settings
+            // replaced: it also takes 1, yes, on and y, which parseBoolean would read as false.
+            return config.getOptionalValue(setting.property(), Boolean.class)
+                    .map(String::valueOf).orElse(setting.builtInDefault());
+        }
+        String configured = config.getOptionalValue(setting.property(), String.class)
+                .map(value -> normalized(setting, value.trim())).orElse(null);
+        if (configured == null || configured.isEmpty()) return setting.builtInDefault();
+        // A property is the operator's own choice and may sit outside the limits of the Settings
+        // tab, so only its shape is checked: the callers parse it.
+        if (setting.kind() == RuntimeSettingKey.Kind.INTEGER && !configured.matches("-?\\d{1,18}")) {
+            Log.warnf("%s='%s' is not a number and is ignored: using %s.",
+                    setting.property(), configured, setting.builtInDefault());
+            return setting.builtInDefault();
+        }
+        return configured;
+    }
+
+    /** Properties are more lenient than the Settings tab about case (TRUE, Stop). */
+    private static String normalized(RuntimeSettingKey setting, String value) {
+        return switch (setting.kind()) {
+            case BOOLEAN, CHOICE -> value.toLowerCase(java.util.Locale.ROOT);
+            default -> value;
+        };
+    }
+
+    private Object typed(RuntimeSettingKey setting, String value) {
+        return switch (setting.kind()) {
+            case BOOLEAN -> Boolean.parseBoolean(value);
+            case INTEGER -> Long.parseLong(value.trim());
+            default -> value;
+        };
+    }
+
+    private Map<String, Object> entry(RuntimeSettingKey setting, RuntimeSettings overrides) {
+        Map<String, Object> entry = entry(setting.key(), setting.kind().name().toLowerCase(java.util.Locale.ROOT),
+                typed(setting, stringValue(setting)), typed(setting, defaultValue(setting)),
+                overrides.getValues().containsKey(setting.key()),
+                setting.category(), setting.dependsOn());
+        if (setting.options() != null) entry.put("options", setting.options());
+        String gate = setting.requiresProperty();
+        if (gate != null && config != null && !config.getOptionalValue(gate, Boolean.class).orElse(false)) {
+            entry.put("disabledByProperty", gate);
+        }
+        return entry;
+    }
+
+    private void addRegistry(List<Map<String, Object>> settings, RuntimeSettings overrides, String category) {
+        for (RuntimeSettingKey setting : RuntimeSettingKey.values()) {
+            if (setting.category().equals(category)) settings.add(entry(setting, overrides));
+        }
+    }
+
+    /**
+     * Init commands set at runtime, by image short name. An image present here wins over its
+     * {@code terminal.init-command.<image>} property, an empty value included (run nothing);
+     * an image absent from the map keeps its property.
+     */
+    public Map<String, String> getTerminalInitCommandOverrides() {
+        return TerminalInitCommands.parse(overrides().getTerminalInitCommands());
+    }
+
+    /** Wait before the init commands are typed, so the shell prompt is ready; 0 = no wait. */
+    public int getTerminalInitCommandDelayMs() {
+        Integer override = overrides().getTerminalInitCommandDelayMs();
+        return override != null ? override : terminalInitCommandDelayMsDefault;
     }
 
     public boolean isLogAnalyzerEnabled() {
@@ -346,12 +456,25 @@ public class RuntimeSettingsService {
         settings.add(entry("terminalImagePathTemplate", "string", getTerminalImagePathTemplate(),
                 defaultImagePathTemplate(), overrides.getTerminalImagePathTemplate() != null,
                 CATEGORY_TERMINAL, "terminalEnabled"));
+        // Per image, so there is no single property default to show: the lines here are merged
+        // over terminal.init-command.<image>, and the default is always "no runtime line".
+        String initCommands = overrides.getTerminalInitCommands();
+        settings.add(entry("terminalInitCommands", "text", initCommands != null ? initCommands : "",
+                "", initCommands != null,
+                CATEGORY_TERMINAL, "terminalEnabled"));
+        settings.add(entry("terminalInitCommandDelayMs", "integer", getTerminalInitCommandDelayMs(),
+                terminalInitCommandDelayMsDefault, overrides.getTerminalInitCommandDelayMs() != null,
+                CATEGORY_TERMINAL, "terminalEnabled"));
+        addRegistry(settings, overrides, CATEGORY_TERMINAL);
         settings.add(entry("protectedImages", "string", String.join(",", getProtectedImages()),
                 joined(protectedImagesDefault), overrides.getProtectedImages() != null,
                 CATEGORY_CONTAINERS, null));
         settings.add(entry("hiddenImages", "string", String.join(",", getHiddenImages()),
                 joined(hiddenImagesDefault), overrides.getHiddenImages() != null,
                 CATEGORY_CONTAINERS, null));
+        addRegistry(settings, overrides, CATEGORY_CONTAINERS);
+        addRegistry(settings, overrides, RuntimeSettingKey.Category.DATABASE);
+        addRegistry(settings, overrides, RuntimeSettingKey.Category.CI);
         settings.add(entry("logAnalyzerEnabled", "boolean", isLogAnalyzerEnabled(),
                 logAnalyzerEnabledDefault, overrides.getLogAnalyzerEnabled() != null,
                 CATEGORY_LOG_ANALYZER, null));

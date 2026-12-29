@@ -382,8 +382,8 @@ POST /api/database/managed/{repository}/{databaseName}/explain  - Run EXPLAIN on
 | `database.managed.sibling-merge-at-startup` | Merge metadata records that forked across repositories on the same PostgreSQL server, once per start | `true` |
 | `database.query.enabled` | Enable SQL query runner in insights dialog | `false` |
 | `database.query.write-enabled` | Allow write queries (INSERT/UPDATE/DELETE) | `false` |
-| `database.query.timeout-seconds` | Query execution timeout | `30` |
-| `database.query.max-page-size` | Maximum rows per result page | `500` |
+| `database.query.timeout-seconds` | Query execution timeout (runtime-editable) | `30` |
+| `database.query.max-page-size` | Maximum rows per result page (runtime-editable) | `500` |
 | `database.query.cache-total-rows` | Reuse row count from first page on subsequent pages | `true` |
 | `database.query-stats.reset-enabled` | Enable statistics reset buttons in insights | `false` |
 

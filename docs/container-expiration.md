@@ -147,7 +147,7 @@ GET /api/containers/database-conflicts?databaseName=myapp_db
 
 | Property | Description | Default |
 |----------|-------------|---------|
-| `container.default-expiration-minutes` | Default expiration for new containers | 480 (8 hours) |
+| `container.default-expiration-minutes` | Default expiration for new containers (runtime-editable) | 480 (8 hours) |
 | `expiration.storage.file` | JSON file for expiration persistence | `data/expirations.json` |
 | `database.deletion-on-expiration.enabled` | Allow database deletion on expiration | false |
 

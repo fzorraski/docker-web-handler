@@ -28,7 +28,6 @@ import com.github.dockerjava.api.model.Ports;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.Config;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -115,8 +114,8 @@ public class RunContainerUseCase {
     @Inject
     ManagedDatabaseUsageTracker usageTracker;
 
-    @ConfigProperty(name = "container.memory-limit.max-mb", defaultValue = "65536")
-    long memoryLimitMaxMb;
+    @Inject
+    br.com.fzdevx.infrastructure.config.RuntimeSettingsService runtimeSettings;
 
     @Inject
     LogRotationResolver logRotationResolver;
@@ -207,7 +206,7 @@ public class RunContainerUseCase {
 
             long effectiveMaxMb = config.getOptionalValue(
                     "repository.memory-limit.max-mb." + request.getRepository(), Long.class)
-                    .orElse(memoryLimitMaxMb);
+                    .orElseGet(() -> runtimeSettings.longValue(br.com.fzdevx.domain.model.RuntimeSettingKey.CONTAINER_MEMORY_LIMIT_MAX_MB));
             Optional<String> memError = InputValidator.validateMemoryMb(request.getMemoryMb(), effectiveMaxMb);
             if (memError.isPresent()) {
                 eventSink.accept(ContainerEvent.error("Validating", memError.get()));

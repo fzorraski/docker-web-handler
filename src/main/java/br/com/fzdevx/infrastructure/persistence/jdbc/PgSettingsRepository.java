@@ -6,9 +6,12 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Typed;
 import jakarta.inject.Inject;
 
+import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /** Runtime setting overrides in the single-row runtime_settings table. */
 @ApplicationScoped
@@ -20,11 +23,12 @@ public class PgSettingsRepository implements SettingsRepository {
 
     @Override
     public RuntimeSettings get() {
-        return jdbc.queryOne("""
+        RuntimeSettings settings = jdbc.queryOne("""
                 SELECT terminal_enabled, terminal_max_sessions, terminal_idle_timeout_minutes,
                        terminal_upload_enabled, terminal_upload_max_size_mb, terminal_image_upload_enabled,
                        terminal_image_upload_path, terminal_image_path_template,
-                       terminal_file_attachment_enabled, log_analyzer_enabled,
+                       terminal_file_attachment_enabled, terminal_init_commands,
+                       terminal_init_command_delay_ms, log_analyzer_enabled,
                        log_analyzer_wildfly_request_per_thread, log_analyzer_max_analyses,
                        log_analyzer_max_file_size_mb,
                        log_analyzer_screen_metrics_max_events, log_analyzer_http_errors_max_events,
@@ -33,22 +37,42 @@ public class PgSettingsRepository implements SettingsRepository {
                 FROM runtime_settings WHERE id = 1
                 """, PgSettingsRepository::map)
                 .orElseGet(RuntimeSettings::new);
+        Map<String, String> values = new LinkedHashMap<>();
+        jdbc.query("SELECT key, value FROM runtime_setting_values ORDER BY key",
+                rs -> values.put(rs.getString("key"), rs.getString("value")));
+        settings.setValues(values);
+        return settings;
     }
 
     @Override
     public void save(RuntimeSettings settings) {
-        jdbc.update("""
+        // One transaction: a reader must never see the row of one save with the values of another.
+        jdbc.inTransaction(connection -> {
+            saveRow(connection, settings);
+            jdbc.update(connection, "DELETE FROM runtime_setting_values");
+            Instant now = Instant.now();
+            for (Map.Entry<String, String> value : settings.getValues().entrySet()) {
+                jdbc.update(connection,
+                        "INSERT INTO runtime_setting_values (key, value, updated_at) VALUES (?, ?, ?)",
+                        value.getKey(), value.getValue(), now);
+            }
+            return null;
+        });
+    }
+
+    private void saveRow(Connection connection, RuntimeSettings settings) throws SQLException {
+        jdbc.update(connection, """
                 INSERT INTO runtime_settings (id, terminal_enabled, terminal_max_sessions,
                     terminal_idle_timeout_minutes, terminal_upload_enabled, terminal_upload_max_size_mb,
                     terminal_image_upload_enabled, terminal_image_upload_path, terminal_image_path_template,
-                    terminal_file_attachment_enabled,
+                    terminal_file_attachment_enabled, terminal_init_commands, terminal_init_command_delay_ms,
                     log_analyzer_enabled, log_analyzer_wildfly_request_per_thread, log_analyzer_max_analyses,
                     log_analyzer_max_file_size_mb,
                     log_analyzer_screen_metrics_max_events, log_analyzer_http_errors_max_events,
                     log_analyzer_contention_max_events,
                     protected_images, hidden_images,
                     session_timeout_minutes, audit_retention_days, updated_at)
-                VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (id) DO UPDATE SET
                     terminal_enabled = EXCLUDED.terminal_enabled,
                     terminal_max_sessions = EXCLUDED.terminal_max_sessions,
@@ -59,6 +83,8 @@ public class PgSettingsRepository implements SettingsRepository {
                     terminal_image_upload_path = EXCLUDED.terminal_image_upload_path,
                     terminal_image_path_template = EXCLUDED.terminal_image_path_template,
                     terminal_file_attachment_enabled = EXCLUDED.terminal_file_attachment_enabled,
+                    terminal_init_commands = EXCLUDED.terminal_init_commands,
+                    terminal_init_command_delay_ms = EXCLUDED.terminal_init_command_delay_ms,
                     log_analyzer_enabled = EXCLUDED.log_analyzer_enabled,
                     log_analyzer_wildfly_request_per_thread = EXCLUDED.log_analyzer_wildfly_request_per_thread,
                     log_analyzer_max_analyses = EXCLUDED.log_analyzer_max_analyses,
@@ -77,6 +103,7 @@ public class PgSettingsRepository implements SettingsRepository {
                 settings.getTerminalUploadMaxSizeMb(), settings.getTerminalImageUploadEnabled(),
                 settings.getTerminalImageUploadPath(), settings.getTerminalImagePathTemplate(),
                 settings.getTerminalFileAttachmentEnabled(),
+                settings.getTerminalInitCommands(), settings.getTerminalInitCommandDelayMs(),
                 settings.getLogAnalyzerEnabled(), settings.getLogAnalyzerWildflyRequestPerThread(),
                 settings.getLogAnalyzerMaxAnalyses(), settings.getLogAnalyzerMaxFileSizeMb(),
                 settings.getLogAnalyzerScreenMetricsMaxEvents(), settings.getLogAnalyzerHttpErrorsMaxEvents(),
@@ -97,6 +124,8 @@ public class PgSettingsRepository implements SettingsRepository {
         settings.setTerminalImageUploadPath(rs.getString("terminal_image_upload_path"));
         settings.setTerminalImagePathTemplate(rs.getString("terminal_image_path_template"));
         settings.setTerminalFileAttachmentEnabled(rs.getObject("terminal_file_attachment_enabled", Boolean.class));
+        settings.setTerminalInitCommands(rs.getString("terminal_init_commands"));
+        settings.setTerminalInitCommandDelayMs(rs.getObject("terminal_init_command_delay_ms", Integer.class));
         settings.setLogAnalyzerEnabled(rs.getObject("log_analyzer_enabled", Boolean.class));
         settings.setLogAnalyzerWildflyRequestPerThread(
                 rs.getObject("log_analyzer_wildfly_request_per_thread", Boolean.class));

@@ -16,7 +16,6 @@ import com.github.dockerjava.api.model.Container;
 import com.github.dockerjava.api.model.ContainerPort;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -40,12 +39,7 @@ public class CiEnvironmentUseCase {
     @Inject DatabaseService databaseService;
 
     @Inject
-    @ConfigProperty(name = "ci.default-ttl-minutes", defaultValue = "120")
-    int defaultTtlMinutes;
-
-    @Inject
-    @ConfigProperty(name = "ci.max-ttl-minutes", defaultValue = "480")
-    int maxTtlMinutes;
+    br.com.fzdevx.infrastructure.config.RuntimeSettingsService runtimeSettings;
 
     // ---- Create ----
 
@@ -163,8 +157,9 @@ public class CiEnvironmentUseCase {
     // ---- Private helpers ----
 
     private RunContainerConfig buildRunRequest(CiCreateEnvironmentRequest request) {
-        int ttl = request.getTtlMinutes() != null ? request.getTtlMinutes() : defaultTtlMinutes;
-        ttl = Math.max(1, Math.min(ttl, maxTtlMinutes));
+        int ttl = request.getTtlMinutes() != null ? request.getTtlMinutes()
+                : runtimeSettings.intValue(br.com.fzdevx.domain.model.RuntimeSettingKey.CI_DEFAULT_TTL_MINUTES);
+        ttl = Math.max(1, Math.min(ttl, runtimeSettings.intValue(br.com.fzdevx.domain.model.RuntimeSettingKey.CI_MAX_TTL_MINUTES)));
 
         RunContainerConfig run = new RunContainerConfig();
         run.setRepository(request.getRepository());

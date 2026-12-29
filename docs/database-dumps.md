@@ -242,7 +242,7 @@ Content-Type: application/json
 | `database.dump.upload-password` | Password for uploading dumps | — |
 | `database.dump.operations-password` | Password for restore/delete operations | — |
 | `database.dump.storage.dir` | Storage directory for dump files | `data/dumps/` |
-| `database.dump.max-size-mb` | Maximum file size in MB | 1500 |
+| `database.dump.max-size-mb` | Maximum file size in MB (runtime-editable) | 1500 |
 | `database.dump.metadata.file` | JSON file for dump metadata | `data/dumps-metadata.json` |
 
 ---

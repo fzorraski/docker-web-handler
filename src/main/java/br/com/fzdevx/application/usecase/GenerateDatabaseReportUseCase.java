@@ -5,7 +5,6 @@ import br.com.fzdevx.infrastructure.persistence.DatabaseService;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.util.List;
 
@@ -19,8 +18,7 @@ public class GenerateDatabaseReportUseCase {
     DatabaseService databaseService;
 
     @Inject
-    @ConfigProperty(name = "database.query.timeout-seconds", defaultValue = "30")
-    int queryTimeoutSeconds;
+    br.com.fzdevx.infrastructure.config.RuntimeSettingsService runtimeSettings;
 
     public String generateReport(String repository, String databaseName) {
         DatabaseService.DatabaseHealthInfo health = null;
@@ -54,7 +52,8 @@ public class GenerateDatabaseReportUseCase {
         }
 
         try {
-            tempFileQueries = databaseService.getTopTempFileQueries(repository, databaseName, queryTimeoutSeconds);
+            tempFileQueries = databaseService.getTopTempFileQueries(repository, databaseName,
+                    runtimeSettings.intValue(br.com.fzdevx.domain.model.RuntimeSettingKey.DATABASE_QUERY_TIMEOUT_SECONDS));
         } catch (Exception e) {
             Log.debugf("Report: failed to get temp file queries for '%s': %s", databaseName, e.getMessage());
         }

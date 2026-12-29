@@ -20,7 +20,7 @@ architecture for developers.
 | Snapshot metadata | `database_snapshot` | `data/snapshots-metadata.json` |
 | Container expirations | `container_expiration` | `data/expirations.json` |
 | Database migration records | `database_migration` | `data/migrations.json` |
-| Runtime setting overrides | `runtime_settings` (single row) | `data/settings.json` |
+| Runtime setting overrides | `runtime_settings` (single row) and `runtime_setting_values` (key/value) | `data/settings.json` |
 | Audit trail | `audit_log` (tenant-scoped, see below) | `data/audit.log` |
 | Login sessions | `auth_session` | *(memory only — new)* |
 | Lifetime resource counters | `resource_counter` | `data/resource-counters.json` |

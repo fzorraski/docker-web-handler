@@ -80,35 +80,11 @@ public class ContainerConfigController {
     boolean trustForwardedHeaders;
 
     @Inject
-    @ConfigProperty(name = "container.default-expiration-minutes", defaultValue = "480")
-    int defaultExpirationMinutes;
-
-    @Inject
-    @ConfigProperty(name = "container.memory-limit.enabled", defaultValue = "false")
-    boolean memoryLimitEnabled;
-
-    @Inject
-    @ConfigProperty(name = "container.memory-limit.max-mb", defaultValue = "65536")
-    long memoryLimitMaxMb;
-
-    @Inject
     @ConfigProperty(name = "ui.locale")
     Optional<String> uiLocale;
 
     @Inject
     br.com.fzdevx.infrastructure.config.RuntimeSettingsService runtimeSettings;
-
-    @Inject
-    @ConfigProperty(name = "container.terminal.upload.default-path", defaultValue = "/tmp")
-    String terminalUploadDefaultPath;
-
-    @Inject
-    @ConfigProperty(name = "container.log-rotation.max-size", defaultValue = "10m")
-    String logRotationMaxSize;
-
-    @Inject
-    @ConfigProperty(name = "container.log-rotation.max-files", defaultValue = "3")
-    String logRotationMaxFiles;
 
     @Inject
     Config config;
@@ -192,14 +168,14 @@ public class ContainerConfigController {
     @Path("/default-expiration-minutes")
     @Produces(MediaType.APPLICATION_JSON)
     public int getDefaultExpirationMinutes() {
-        return defaultExpirationMinutes;
+        return defaultExpirationMinutes();
     }
 
     @GET
     @Path("/memory-limit-enabled")
     @Produces(MediaType.APPLICATION_JSON)
     public boolean isMemoryLimitEnabled() {
-        return memoryLimitEnabled;
+        return memoryLimitEnabled();
     }
 
     @GET
@@ -214,7 +190,7 @@ public class ContainerConfigController {
                 return perRepo.get();
             }
         }
-        return memoryLimitMaxMb;
+        return memoryLimitMaxMb();
     }
 
     @GET
@@ -227,18 +203,18 @@ public class ContainerConfigController {
 
         result.put("memoryLimitEnabled", hasRepo
                 ? config.getOptionalValue("repository.memory-limit.enabled." + repository, Boolean.class)
-                        .orElse(memoryLimitEnabled)
-                : memoryLimitEnabled);
+                        .orElseGet(this::memoryLimitEnabled)
+                : memoryLimitEnabled());
 
         result.put("memoryLimitMaxMb", hasRepo
                 ? config.getOptionalValue("repository.memory-limit.max-mb." + repository, Long.class)
-                        .orElse(memoryLimitMaxMb)
-                : memoryLimitMaxMb);
+                        .orElseGet(this::memoryLimitMaxMb)
+                : memoryLimitMaxMb());
 
         result.put("defaultExpirationMinutes", hasRepo
                 ? config.getOptionalValue("repository.default-expiration-minutes." + repository, Integer.class)
-                        .orElse(defaultExpirationMinutes)
-                : defaultExpirationMinutes);
+                        .orElseGet(this::defaultExpirationMinutes)
+                : defaultExpirationMinutes());
 
         return result;
     }
@@ -306,15 +282,15 @@ public class ContainerConfigController {
     @Produces(MediaType.APPLICATION_JSON)
     public Map<String, Object> getFeatures() {
         Map<String, Object> features = new LinkedHashMap<>();
-        features.put("memoryLimit", memoryLimitEnabled);
-        features.put("memoryLimitMaxMb", memoryLimitMaxMb);
+        features.put("memoryLimit", memoryLimitEnabled());
+        features.put("memoryLimitMaxMb", memoryLimitMaxMb());
         features.put("deletionOnExpiration", databaseService.isDeletionOnExpirationEnabled());
         features.put("databaseListing", databaseService.isListingEnabled());
         features.put("dump", dumpStorageService.isEnabled());
         features.put("migration", migrationService.isEnabled());
         features.put("webhook", webhookService.isEnabled());
         features.put("terminal", runtimeSettings.isTerminalEnabled());
-        features.put("defaultExpirationMinutes", defaultExpirationMinutes);
+        features.put("defaultExpirationMinutes", defaultExpirationMinutes());
         features.put("uploadPasswordRequired", passwordValidationService.isUploadPasswordRequired());
         features.put("operationsPasswordRequired", passwordValidationService.isOperationsPasswordRequired());
         features.put("memoryGuard", memoryGuardService.isEnabled());
@@ -322,7 +298,7 @@ public class ContainerConfigController {
         features.put("terminalPasswordRequired", passwordValidationService.isTerminalPasswordRequired());
         features.put("terminalUpload", runtimeSettings.isTerminalUploadEnabled());
         features.put("terminalUploadMaxSizeMb", runtimeSettings.getTerminalUploadMaxSizeMb());
-        features.put("terminalUploadDefaultPath", terminalUploadDefaultPath);
+        features.put("terminalUploadDefaultPath", runtimeSettings.stringValue(br.com.fzdevx.domain.model.RuntimeSettingKey.TERMINAL_UPLOAD_DEFAULT_PATH));
         features.put("terminalImageUpload", runtimeSettings.isTerminalImageUploadEnabled());
         features.put("terminalAttachmentsPath", runtimeSettings.getTerminalImageUploadPath());
         features.put("terminalImagePathTemplate", runtimeSettings.getTerminalImagePathTemplate());
@@ -544,5 +520,19 @@ public class ContainerConfigController {
     @Produces(MediaType.APPLICATION_JSON)
     public HostMemoryStatus getMemoryStatus() {
         return memoryGuardService.getStatus();
+    }
+
+    // Global values, runtime-editable; a repository.* property for one repository still wins.
+
+    private int defaultExpirationMinutes() {
+        return runtimeSettings.intValue(br.com.fzdevx.domain.model.RuntimeSettingKey.CONTAINER_DEFAULT_EXPIRATION_MINUTES);
+    }
+
+    private boolean memoryLimitEnabled() {
+        return runtimeSettings.booleanValue(br.com.fzdevx.domain.model.RuntimeSettingKey.CONTAINER_MEMORY_LIMIT_ENABLED);
+    }
+
+    private long memoryLimitMaxMb() {
+        return runtimeSettings.longValue(br.com.fzdevx.domain.model.RuntimeSettingKey.CONTAINER_MEMORY_LIMIT_MAX_MB);
     }
 }

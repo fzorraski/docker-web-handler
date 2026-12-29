@@ -1,5 +1,6 @@
 package br.com.fzdevx.infrastructure.docker;
 
+import br.com.fzdevx.infrastructure.config.RuntimeSettingsService;
 import org.eclipse.microprofile.config.Config;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -10,6 +11,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -20,6 +22,7 @@ import static org.mockito.Mockito.*;
 class TerminalInitCommandResolverTest {
 
     @Mock Config config;
+    @Mock RuntimeSettingsService runtimeSettings;
 
     private TerminalInitCommandResolver resolver;
 
@@ -27,6 +30,8 @@ class TerminalInitCommandResolverTest {
     void setUp() {
         resolver = new TerminalInitCommandResolver();
         resolver.config = config;
+        resolver.runtimeSettings = runtimeSettings;
+        when(runtimeSettings.getTerminalInitCommandOverrides()).thenReturn(Map.of());
     }
 
     private void configure(String shortName, String value) {
@@ -69,6 +74,27 @@ class TerminalInitCommandResolverTest {
     void emptyValue_emptyList() {
         configure("nginx", "   ");
         assertTrue(resolver.resolve("nginx").isEmpty());
+    }
+
+    @Test
+    void runtimeLine_winsOverTheProperty() {
+        configure("myimage", "support-repl");
+        when(runtimeSettings.getTerminalInitCommandOverrides()).thenReturn(Map.of("myimage", "clear; other-repl"));
+        assertEquals(List.of("clear", "other-repl"), resolver.resolve("registry/team/myimage:1.2"));
+    }
+
+    @Test
+    void emptyRuntimeLine_switchesThePropertyOff() {
+        configure("myimage", "support-repl");
+        when(runtimeSettings.getTerminalInitCommandOverrides()).thenReturn(Map.of("myimage", ""));
+        assertTrue(resolver.resolve("myimage").isEmpty());
+    }
+
+    @Test
+    void runtimeLineForAnotherImage_keepsTheProperty() {
+        configure("myimage", "support-repl");
+        when(runtimeSettings.getTerminalInitCommandOverrides()).thenReturn(Map.of("nginx", "clear"));
+        assertEquals(List.of("support-repl"), resolver.resolve("myimage"));
     }
 
     @Test

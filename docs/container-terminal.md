@@ -28,18 +28,20 @@ Docker Web Handler provides an interactive terminal directly in the browser, all
 | `container.terminal.enabled` | Enable the terminal feature | `false` |
 | `container.terminal.password` | Password for terminal access | — |
 | `container.terminal.password.required` | Whether password is mandatory | `false` |
-| `container.terminal.default-shell` | Preferred shell (falls back to `/bin/sh`) | `/bin/bash` |
+| `container.terminal.default-shell` | Preferred shell (falls back to `/bin/sh`) (runtime-editable) | `/bin/bash` |
 | `container.terminal.max-sessions` | Maximum concurrent terminal sessions | `5` |
 | `container.terminal.idle-timeout-minutes` | Auto-close idle sessions after this period | `30` |
 | `container.terminal.upload.enabled` | Enable file upload to container | `false` |
 | `container.terminal.upload.max-size-mb` | Maximum upload file size (MB) | `100` |
-| `container.terminal.upload.default-path` | Default destination path inside the container | `/tmp` |
+| `container.terminal.upload.default-path` | Default destination path inside the container (runtime-editable) | `/tmp` |
 | `container.terminal.upload.image.enabled` | Enable pasting/dropping images into the terminal (independent of file upload) | `false` |
 | `container.terminal.upload.image.path` | Directory inside the container for pasted/dropped images (runtime-editable) | `/tmp` |
 | `container.terminal.upload.image.path-template` | Text typed into the prompt after an upload; `{path}` is replaced (runtime-editable) | `{path}` |
-| `container.terminal.upload.image.max-size-mb` | Maximum size (MB) for pasted/dropped images | `10` |
+| `container.terminal.upload.image.max-size-mb` | Maximum size (MB) for pasted/dropped images (runtime-editable) | `10` |
 | `container.terminal.upload.attachment.enabled` | Enable pasting/dropping/attaching any file into the terminal (independent of file upload and of image attachments; runtime-editable) | `false` |
-| `container.terminal.upload.attachment.max-size-mb` | Maximum size (MB) for files attached to the terminal | `25` |
+| `container.terminal.upload.attachment.max-size-mb` | Maximum size (MB) for files attached to the terminal (runtime-editable) | `25` |
+| `terminal.init-command.<image>` | Commands typed when a terminal connects to a container of that image, separated by `;` and run in order. `<image>` is the image short name (`registry/team/app:1.2` is `app`). Runtime-editable in the Settings tab, one `image=command;command` line per image: a line there wins over this property for that image, and `image=` alone runs nothing | (none) |
+| `container.terminal.init-command.delay-ms` | Wait (ms) before the init commands are typed, so the shell prompt is ready; `0` = no wait (runtime-editable, 0 to 10000) | `300` |
 
 All properties can be overridden via environment variables (e.g., `CONTAINER_TERMINAL_ENABLED=true`).
 

@@ -73,9 +73,9 @@ Tags from all three registries are merged into a single list in the UI. For GitL
 
 | Property | Description | Default | Per-repo override |
 |----------|-------------|---------|-------------------|
-| `container.default-expiration-minutes` | Default expiration for new containers | 480 (8 hours) | `repository.default-expiration-minutes.<repo>` |
-| `container.memory-limit.enabled` | Show memory limit field in UI | false | `repository.memory-limit.enabled.<repo>` |
-| `container.memory-limit.max-mb` | Maximum memory users can assign (MB) | 65536 | `repository.memory-limit.max-mb.<repo>` |
+| `container.default-expiration-minutes` | Default expiration for new containers | 480 (8 hours) (runtime-editable) | `repository.default-expiration-minutes.<repo>` |
+| `container.memory-limit.enabled` | Show memory limit field in UI | false (runtime-editable) | `repository.memory-limit.enabled.<repo>` |
+| `container.memory-limit.max-mb` | Maximum memory users can assign (MB) | 65536 (runtime-editable) | `repository.memory-limit.max-mb.<repo>` |
 | `repository.env-keys.<repo>` | Pre-configured environment variables (KEY=VALUE pairs) | — | — |
 | `repository.hidden-env.<repo>` | Hidden env vars (sent to container, not shown in UI) | — | — |
 | `repository.java-opts-var.<repo>` | Java opts env var name for auto-heap calculation (75% Xmx / 25% Xms). Merges with existing flags — only replaces `-Xmx` and `-Xms` | — | — |
@@ -217,8 +217,8 @@ repository.pg-image.myapp=postgres:16
 |----------|-------------|---------|
 | `database.query.enabled` | Enable SQL query runner in the UI | `false` |
 | `database.query.write-enabled` | Allow write queries (INSERT/UPDATE/DELETE) | `false` |
-| `database.query.timeout-seconds` | Query execution timeout | `30` |
-| `database.query.max-page-size` | Maximum rows per result page | `500` |
+| `database.query.timeout-seconds` | Query execution timeout (runtime-editable) | `30` |
+| `database.query.max-page-size` | Maximum rows per result page (runtime-editable) | `500` |
 | `database.query.cache-total-rows` | Reuse row count from first page on subsequent pages | `true` |
 
 ### Stats Reset
@@ -245,7 +245,7 @@ All resets are scoped to the current database — other databases on the same se
 | `database.dump.upload-password` | Password for uploading dumps | — |
 | `database.dump.operations-password` | Password for restore/delete/migration operations | — |
 | `database.dump.storage.dir` | Storage directory for dump files | `data/dumps/` |
-| `database.dump.max-size-mb` | Maximum dump file size (MB) | 1500 |
+| `database.dump.max-size-mb` | Maximum dump file size (MB) (runtime-editable) | 1500 |
 | `database.dump.metadata.file` | JSON file for dump metadata | `data/dumps-metadata.json` |
 
 ---
@@ -256,7 +256,7 @@ All resets are scoped to the current database — other databases on the same se
 |----------|-------------|---------|
 | `database.snapshot.storage.dir` | Storage directory for snapshots | `data/snapshots/` |
 | `database.snapshot.metadata.file` | JSON file for snapshot metadata | `data/snapshots-metadata.json` |
-| `database.snapshot.max-size-mb` | Maximum snapshot size (MB) | 1500 |
+| `database.snapshot.max-size-mb` | Maximum snapshot size (MB) (runtime-editable) | 1500 |
 
 ---
 
@@ -265,7 +265,7 @@ All resets are scoped to the current database — other databases on the same se
 | Property | Description | Default |
 |----------|-------------|---------|
 | `post-restore-scripts.enabled` | Enable post-restore SQL scripts | false |
-| `post-restore-scripts.on-failure` | For optional scripts: `stop` (abort) or `continue` (log and proceed); a failing mandatory script always aborts; any other value refuses to start | `stop` |
+| `post-restore-scripts.on-failure` | For optional scripts: `stop` (abort) or `continue` (log and proceed); a failing mandatory script always aborts; any other value refuses to start (runtime-editable) | `stop` |
 | `repository.post-restore-mandatory-dir.<repo>` | Directory for mandatory scripts | — |
 | `repository.post-restore-optional-dir.<repo>` | Directory for optional scripts | — |
 
@@ -310,18 +310,20 @@ See [Database Migrations](database-migrations.md#container-upgrade) for full doc
 | `container.terminal.enabled` | Enable the interactive terminal feature | `false` |
 | `container.terminal.password` | Password for terminal access | — |
 | `container.terminal.password.required` | Whether password is mandatory | `false` |
-| `container.terminal.default-shell` | Preferred shell (falls back to `/bin/sh`) | `/bin/bash` |
+| `container.terminal.default-shell` | Preferred shell (falls back to `/bin/sh`) (runtime-editable) | `/bin/bash` |
 | `container.terminal.max-sessions` | Maximum concurrent terminal sessions | `5` |
 | `container.terminal.idle-timeout-minutes` | Auto-close idle sessions after this period | `30` |
 | `container.terminal.upload.enabled` | Enable file upload to container from terminal | `false` |
 | `container.terminal.upload.max-size-mb` | Maximum upload file size (MB) | `100` |
-| `container.terminal.upload.default-path` | Default destination path inside the container | `/tmp` |
+| `container.terminal.upload.default-path` | Default destination path inside the container (runtime-editable) | `/tmp` |
 | `container.terminal.upload.image.enabled` | Enable pasting/dropping images into the terminal (independent of file upload) | `false` |
 | `container.terminal.upload.image.path` | Directory inside the container for images pasted/dropped into the terminal (runtime-editable) | `/tmp` |
 | `container.terminal.upload.image.path-template` | Text typed into the prompt after an image upload; `{path}` is replaced, `none` types nothing (runtime-editable; an empty override in the Settings tab also types nothing) | `{path}` |
-| `container.terminal.upload.image.max-size-mb` | Maximum size (MB) for pasted/dropped images | `10` |
+| `container.terminal.upload.image.max-size-mb` | Maximum size (MB) for pasted/dropped images (runtime-editable) | `10` |
 | `container.terminal.upload.attachment.enabled` | Enable pasting/dropping/attaching any file into the terminal; files go to the image path above and use the same template (runtime-editable) | `false` |
-| `container.terminal.upload.attachment.max-size-mb` | Maximum size (MB) for files attached to the terminal | `25` |
+| `container.terminal.upload.attachment.max-size-mb` | Maximum size (MB) for files attached to the terminal (runtime-editable) | `25` |
+| `terminal.init-command.<image>` | Commands typed when a terminal connects to a container of that image, separated by `;` and run in order. `<image>` is the image short name (`registry/team/app:1.2` is `app`). Runtime-editable in the Settings tab, one `image=command;command` line per image: a line there wins over this property for that image, and `image=` alone runs nothing | (none) |
+| `container.terminal.init-command.delay-ms` | Wait (ms) before the init commands are typed, so the shell prompt is ready; `0` = no wait (runtime-editable, 0 to 10000) | `300` |
 
 See [Container Terminal](container-terminal.md) for full documentation.
 
@@ -331,9 +333,9 @@ See [Container Terminal](container-terminal.md) for full documentation.
 
 | Property | Description | Default | Per-repo override |
 |----------|-------------|---------|-------------------|
-| `container.log-rotation.enabled` | Apply log rotation to containers created by this tool | `true` | `repository.log-rotation.enabled.<repo>` |
-| `container.log-rotation.max-size` | Maximum size of each log file (Docker format: `10m`, `50m`, `100m`, `1g`) | `10m` | `repository.log-rotation.max-size.<repo>` |
-| `container.log-rotation.max-files` | Maximum number of log files kept per container | `3` | `repository.log-rotation.max-files.<repo>` |
+| `container.log-rotation.enabled` | Apply log rotation to containers created by this tool | `true` (runtime-editable) | `repository.log-rotation.enabled.<repo>` |
+| `container.log-rotation.max-size` | Maximum size of each log file (Docker format: `10m`, `50m`, `100m`, `1g`) | `10m` (runtime-editable) | `repository.log-rotation.max-size.<repo>` |
+| `container.log-rotation.max-files` | Maximum number of log files kept per container | `3` (runtime-editable) | `repository.log-rotation.max-files.<repo>` |
 
 Uses Docker's `json-file` log driver with `max-size` and `max-file` limits. Per-repo overrides fall back to global values.
 
@@ -343,8 +345,8 @@ Uses Docker's `json-file` log driver with `max-size` and `max-file` limits. Per-
 
 | Property | Description | Default |
 |----------|-------------|---------|
-| `container.memory-guard.enabled` | Block container creation when host memory is below threshold | `true` |
-| `container.memory-guard.threshold-mb` | Minimum available memory in MB to allow creation | `2048` |
+| `container.memory-guard.enabled` | Block container creation when host memory is below threshold (runtime-editable) | `true` |
+| `container.memory-guard.threshold-mb` | Minimum available memory in MB to allow creation (runtime-editable) | `2048` |
 
 Only works on Linux where `/proc/meminfo` is accessible. When triggered, the container creation is rejected with an error message showing available vs required memory.
 
@@ -438,7 +440,7 @@ became tenant-scoped carry no tenant and are therefore super-admin-only.
 
 ## Admin Settings Tab
 
-Super admins (SYSTEM_CONFIG permission) can change a subset of the properties above at runtime in the admin console under **Settings**. Overrides apply immediately, without a restart, and are stored in the application database (`runtime_settings`, see [persistence.md](persistence.md)). An override wins over both `application.properties` and environment variables until it is reset.
+Super admins (SYSTEM_CONFIG permission) can change a subset of the properties above at runtime in the admin console under **Settings**. Overrides apply immediately, without a restart, and are stored in the application database (`runtime_settings` and `runtime_setting_values`, see [persistence.md](persistence.md)). An override wins over both `application.properties` and environment variables until it is reset.
 
 The tab groups settings by category and nests each setting under the flag it depends on:
 
@@ -475,7 +477,29 @@ A setting whose parent flag is off is shown dimmed with a note naming that flag.
 
 **Protected images** and **Hidden images** take the same comma-separated syntax as `protected.images` and `hidden.images`. The value saved here replaces the property list entirely (it is not merged), and saving an empty value means "no image", which also switches off a list set in `application.properties`. Hidden images stay implicitly protected. Clearing the hidden list makes infrastructure containers (such as the application's own PostgreSQL) visible and manageable again, so change it with care.
 
-Each row is served by `GET /api/settings` with its `category`, the key it `dependsOn` (null for roots), and `disabledByProperty` (the gating property while it is off, otherwise null), so the UI never hard-codes the tree.
+Each category is a sub-tab; the counter beside its name is the number of settings overridden in it.
+
+**Terminal init commands** take one image per line, `image=command;command` (the image short name: `registry/team/app:1.2` is `app`). A line wins over `terminal.init-command.<image>` for that image, `image=` alone runs nothing for it, and an image with no line keeps its property.
+
+The settings below are stored as key/value pairs (`runtime_setting_values`) and declared in one place, the `RuntimeSettingKey` enum: adding a constant there is all a new runtime setting needs (no column, no migration), plus its label in the three locales.
+
+| Tab | Setting | Property | Limits |
+|-----|---------|----------|--------|
+| Containers | Default expiration of new containers | `container.default-expiration-minutes` | 1 to 525600 |
+| Containers | Memory guard enabled / free memory required | `container.memory-guard.enabled`, `.threshold-mb` | 1 to 1048576 MB |
+| Containers | Memory limit enabled / largest limit | `container.memory-limit.enabled`, `.max-mb` | 1 to 4194304 MB |
+| Containers | Log rotation enabled / file size / files kept | `container.log-rotation.enabled`, `.max-size`, `.max-files` | size such as `10m`; 1 to 100 files |
+| Terminal | Shell | `container.terminal.default-shell` | absolute path |
+| Terminal | File upload default path | `container.terminal.upload.default-path` | absolute container path |
+| Terminal | Image / file attachment maximum size | `container.terminal.upload.image.max-size-mb`, `container.terminal.upload.attachment.max-size-mb` | 1 to 1024 MB / 1 to 5000 MB |
+| Database | Dump / snapshot storage size | `database.dump.max-size-mb`, `database.snapshot.max-size-mb` | 1 to 10000000 MB |
+| Database | Query console timeout / rows per page | `database.query.timeout-seconds`, `database.query.max-page-size` | 1 to 3600 s / 1 to 10000 |
+| Database | When an optional post-restore script fails | `post-restore-scripts.on-failure` | `stop` or `continue` |
+| CI | Default / longest lifetime of an environment | `ci.default-ttl-minutes`, `ci.max-ttl-minutes` | 1 to 525600 |
+
+The limits apply to values saved in the tab; a value set through a property is used as configured. A per-repository property (`repository.memory-limit.max-mb.<repo>`, `repository.log-rotation.*.<repo>`, `repository.default-expiration-minutes.<repo>`) still wins over the global value, whether that one comes from a property or from this tab. Log rotation applies to containers created after the change. Database and CI rows are shown as inactive while the restart-only flag of their feature (`database.dump.enabled`, `database.query.enabled`, `post-restore-scripts.enabled`, `ci.api.enabled`) is off.
+
+Each row is served by `GET /api/settings` with its `category`, the key it `dependsOn` (null for roots), `disabledByProperty` (the gating property while it is off, otherwise null) and, for a `choice`, its `options`, so the UI never hard-codes the tree.
 
 ---
 
@@ -546,8 +570,8 @@ Protects authentication endpoints against brute-force attacks. Applied to: login
 |----------|-------------|---------|
 | `ci.api.enabled` | Enable CI API for programmatic environment management | `false` |
 | `ci.api.key` | API key for CI authentication (required when enabled) | — |
-| `ci.default-ttl-minutes` | Default TTL for CI-created environments | `120` (2 hours) |
-| `ci.max-ttl-minutes` | Maximum TTL for CI-created environments | `480` (8 hours) |
+| `ci.default-ttl-minutes` | Default TTL for CI-created environments (runtime-editable) | `120` (2 hours) |
+| `ci.max-ttl-minutes` | Maximum TTL for CI-created environments (runtime-editable) | `480` (8 hours) |
 
 ---
 

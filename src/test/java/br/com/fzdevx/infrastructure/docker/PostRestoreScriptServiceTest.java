@@ -60,6 +60,7 @@ class PostRestoreScriptServiceTest {
         links = new PostRestoreScriptLinkStore(service.scriptsDir);
         service.links = links;
         service.featureEnabled = true;
+        service.runtimeSettings = br.com.fzdevx.infrastructure.config.TestRuntimeSettings.defaults();
         service.onFailure = "stop";
         service.validateConfiguration();
     }

@@ -54,11 +54,9 @@ class ContainerConfigControllerTest {
 
     @BeforeEach
     void setUp() {
-        setField("defaultExpirationMinutes", 480);
-        setField("memoryLimitEnabled", false);
-        setField("memoryLimitMaxMb", 65536L);
-        setField("logRotationMaxSize", "10m");
-        setField("logRotationMaxFiles", "3");
+        when(runtimeSettings.intValue(br.com.fzdevx.domain.model.RuntimeSettingKey.CONTAINER_DEFAULT_EXPIRATION_MINUTES)).thenReturn(480);
+        when(runtimeSettings.booleanValue(br.com.fzdevx.domain.model.RuntimeSettingKey.CONTAINER_MEMORY_LIMIT_ENABLED)).thenReturn(false);
+        when(runtimeSettings.longValue(br.com.fzdevx.domain.model.RuntimeSettingKey.CONTAINER_MEMORY_LIMIT_MAX_MB)).thenReturn(65536L);
         setField("uiLocale", Optional.of("en"));
         controller.containerTenantGuard = br.com.fzdevx.infrastructure.docker.TestContainerTenantGuard.passthrough();
         controller.tenantEntitlements = br.com.fzdevx.infrastructure.config.TestTenantEntitlements.passthrough();

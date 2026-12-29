@@ -197,7 +197,7 @@ Content-Type: application/json
 |----------|-------------|---------|
 | `database.snapshot.storage.dir` | Directory for snapshot files | `data/snapshots/` |
 | `database.snapshot.metadata.file` | JSON file for snapshot metadata | `data/snapshots-metadata.json` |
-| `database.snapshot.max-size-mb` | Maximum snapshot size in MB | 1500 |
+| `database.snapshot.max-size-mb` | Maximum snapshot size in MB (runtime-editable) | 1500 |
 | `repository.pg-image.<repo>` | Postgres Docker image (use `none` for local tooling) | `postgres:latest` |
 
 Snapshots also use the same PostgreSQL connection properties as dumps (`repository.pg-host.<repo>`, `repository.pg-port.<repo>`, etc.).

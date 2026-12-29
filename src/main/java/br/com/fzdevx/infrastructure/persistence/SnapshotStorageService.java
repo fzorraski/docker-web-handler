@@ -43,8 +43,7 @@ public class SnapshotStorageService {
     String storageDir;
 
     @Inject
-    @ConfigProperty(name = "database.snapshot.max-size-mb", defaultValue = "1500")
-    int maxSizeMb;
+    br.com.fzdevx.infrastructure.config.RuntimeSettingsService runtimeSettings;
 
     void onStartup(@Observes StartupEvent event) {
         List<DatabaseSnapshot> snapshots = snapshotRepository.findAll();
@@ -66,11 +65,11 @@ public class SnapshotStorageService {
     }
 
     public int getMaxSizeMb() {
-        return maxSizeMb;
+        return runtimeSettings.intValue(br.com.fzdevx.domain.model.RuntimeSettingKey.DATABASE_SNAPSHOT_MAX_SIZE_MB);
     }
 
     public boolean isStorageFull() {
-        return getTotalStorageBytes() >= (long) maxSizeMb * 1024 * 1024;
+        return getTotalStorageBytes() >= (long) getMaxSizeMb() * 1024 * 1024;
     }
 
     public StoreResult storeFromStream(InputStream pgDumpOutput, DatabaseSnapshot snapshot) throws IOException {

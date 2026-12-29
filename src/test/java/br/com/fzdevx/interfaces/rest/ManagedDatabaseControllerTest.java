@@ -56,6 +56,7 @@ class ManagedDatabaseControllerTest {
         controller.tenantVisibility = br.com.fzdevx.infrastructure.config.TestTenantVisibility.passthrough();
         controller.tenantEntitlements = br.com.fzdevx.infrastructure.config.TestTenantEntitlements.passthrough();
         controller.deletionPolicy = br.com.fzdevx.infrastructure.config.TestDeletionPolicy.passthrough();
+        controller.runtimeSettings = br.com.fzdevx.infrastructure.config.TestRuntimeSettings.defaults();
     }
 
     @BeforeEach

@@ -11,8 +11,9 @@ class MemoryGuardServiceTest {
 
     private MemoryGuardService createService(boolean enabled, long thresholdMb, boolean supported) throws Exception {
         MemoryGuardService service = new MemoryGuardService();
-        setField(service, "enabled", enabled);
-        setField(service, "thresholdMb", thresholdMb);
+        service.runtimeSettings = br.com.fzdevx.infrastructure.config.TestRuntimeSettings.with(java.util.Map.of(
+                br.com.fzdevx.domain.model.RuntimeSettingKey.CONTAINER_MEMORY_GUARD_ENABLED, enabled,
+                br.com.fzdevx.domain.model.RuntimeSettingKey.CONTAINER_MEMORY_GUARD_THRESHOLD_MB, thresholdMb));
         setField(service, "supported", supported);
         return service;
     }

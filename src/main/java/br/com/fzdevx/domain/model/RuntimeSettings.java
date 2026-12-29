@@ -1,5 +1,8 @@
 package br.com.fzdevx.domain.model;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
  * Runtime-editable settings overrides. A null field means "no override" -
  * the value from application.properties (or its env var) applies. Persisted
@@ -17,6 +20,8 @@ public class RuntimeSettings {
     private String terminalImageUploadPath;
     private String terminalImagePathTemplate;
     private Boolean terminalFileAttachmentEnabled;
+    private String terminalInitCommands;
+    private Integer terminalInitCommandDelayMs;
     private Boolean logAnalyzerEnabled;
     private Boolean logAnalyzerWildflyRequestPerThread;
     private Integer logAnalyzerMaxAnalyses;
@@ -28,6 +33,8 @@ public class RuntimeSettings {
     private String hiddenImages;
     private Integer sessionTimeoutMinutes;
     private Integer auditRetentionDays;
+    /** Overrides of the settings listed in {@link RuntimeSettingKey}, by key, in stored text form. */
+    private Map<String, String> values = new LinkedHashMap<>();
 
     public Boolean getTerminalEnabled() { return terminalEnabled; }
     public void setTerminalEnabled(Boolean terminalEnabled) { this.terminalEnabled = terminalEnabled; }
@@ -55,6 +62,13 @@ public class RuntimeSettings {
 
     public Boolean getTerminalFileAttachmentEnabled() { return terminalFileAttachmentEnabled; }
     public void setTerminalFileAttachmentEnabled(Boolean terminalFileAttachmentEnabled) { this.terminalFileAttachmentEnabled = terminalFileAttachmentEnabled; }
+
+    /** One {@code image=command;command} line per image; see {@code TerminalInitCommands}. */
+    public String getTerminalInitCommands() { return terminalInitCommands; }
+    public void setTerminalInitCommands(String terminalInitCommands) { this.terminalInitCommands = terminalInitCommands; }
+
+    public Integer getTerminalInitCommandDelayMs() { return terminalInitCommandDelayMs; }
+    public void setTerminalInitCommandDelayMs(Integer terminalInitCommandDelayMs) { this.terminalInitCommandDelayMs = terminalInitCommandDelayMs; }
 
     public Boolean getLogAnalyzerEnabled() { return logAnalyzerEnabled; }
     public void setLogAnalyzerEnabled(Boolean logAnalyzerEnabled) { this.logAnalyzerEnabled = logAnalyzerEnabled; }
@@ -90,4 +104,9 @@ public class RuntimeSettings {
 
     public Integer getAuditRetentionDays() { return auditRetentionDays; }
     public void setAuditRetentionDays(Integer auditRetentionDays) { this.auditRetentionDays = auditRetentionDays; }
+
+    public Map<String, String> getValues() { return values; }
+    public void setValues(Map<String, String> values) {
+        this.values = values != null ? new LinkedHashMap<>(values) : new LinkedHashMap<>();
+    }
 }

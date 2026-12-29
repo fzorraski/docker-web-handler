@@ -65,8 +65,8 @@ All CI endpoints require the `X-API-Key` header. This is independent of the brow
 |----------|-------------|---------|-------------|
 | `ci.api.enabled` | `CI_API_ENABLED` | `false` | Enable the CI API |
 | `ci.api.key` | `CI_API_KEY` | _(empty)_ | API key for authentication |
-| `ci.default-ttl-minutes` | `CI_DEFAULT_TTL_MINUTES` | `120` | Default environment TTL (2 hours) |
-| `ci.max-ttl-minutes` | `CI_MAX_TTL_MINUTES` | `480` | Maximum allowed TTL (8 hours) |
+| `ci.default-ttl-minutes` | `CI_DEFAULT_TTL_MINUTES` | `120` (runtime-editable) | Default environment TTL (2 hours) |
+| `ci.max-ttl-minutes` | `CI_MAX_TTL_MINUTES` | `480` (runtime-editable) | Maximum allowed TTL (8 hours) |
 
 The TTL acts as a safety net: if a pipeline crashes and never calls destroy, the environment is automatically cleaned up after the TTL expires. The maximum TTL prevents creating environments that live forever.
 

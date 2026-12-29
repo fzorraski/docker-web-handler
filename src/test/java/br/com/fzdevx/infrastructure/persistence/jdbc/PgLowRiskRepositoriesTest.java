@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import java.util.List;
 import java.util.Set;
 
@@ -59,6 +60,10 @@ class PgLowRiskRepositoriesTest {
         settings.setTerminalEnabled(true);
         settings.setTerminalMaxSessions(9);
         settings.setTerminalFileAttachmentEnabled(true);
+        settings.setTerminalInitCommands("mywms-ama=clear;support-repl\nnginx=");
+        settings.setTerminalInitCommandDelayMs(0);
+        settings.getValues().put("ciMaxTtlMinutes", "90");
+        settings.getValues().put("containerLogRotationMaxSize", "50m");
         settings.setLogAnalyzerMaxAnalyses(12);
         settings.setLogAnalyzerMaxFileSizeMb(2_000);
         settings.setLogAnalyzerScreenMetricsMaxEvents(250_000);
@@ -69,6 +74,9 @@ class PgLowRiskRepositoriesTest {
         assertEquals(true, loaded.getTerminalEnabled());
         assertEquals(9, loaded.getTerminalMaxSessions());
         assertEquals(true, loaded.getTerminalFileAttachmentEnabled());
+        assertEquals("mywms-ama=clear;support-repl\nnginx=", loaded.getTerminalInitCommands());
+        assertEquals(0, loaded.getTerminalInitCommandDelayMs());
+        assertEquals(Map.of("ciMaxTtlMinutes", "90", "containerLogRotationMaxSize", "50m"), loaded.getValues());
         assertNull(loaded.getLogAnalyzerEnabled());
         assertEquals(12, loaded.getLogAnalyzerMaxAnalyses());
         assertEquals(2_000, loaded.getLogAnalyzerMaxFileSizeMb());

@@ -14,7 +14,6 @@ import jakarta.websocket.server.ServerEndpoint;
 import jakarta.json.Json;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonReader;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -50,14 +49,6 @@ public class ContainerTerminalEndpoint {
 
     @Inject
     br.com.fzdevx.infrastructure.persistence.ResourceCounterService resourceCounterService;
-
-    @Inject
-    @ConfigProperty(name = "container.terminal.default-shell", defaultValue = "/bin/bash")
-    String defaultShell;
-
-    @Inject
-    @ConfigProperty(name = "container.terminal.init-command.delay-ms", defaultValue = "300")
-    long initCommandDelayMs;
 
     @OnOpen
     public void onOpen(Session session, @PathParam("ticket") String ticket) {
@@ -129,7 +120,8 @@ public class ContainerTerminalEndpoint {
 
         DockerTerminalPort.ExecSession execSession = null;
         try {
-            String execId = dockerTerminalPort.createExecSession(containerId, defaultShell);
+            String execId = dockerTerminalPort.createExecSession(containerId,
+                    runtimeSettings.stringValue(br.com.fzdevx.domain.model.RuntimeSettingKey.TERMINAL_DEFAULT_SHELL));
             execSession = dockerTerminalPort.startExecSession(execId);
 
             Optional<TerminalSessionManager.TerminalSession> registered =
@@ -225,8 +217,9 @@ public class ContainerTerminalEndpoint {
     private void sendInitCommands(DockerTerminalPort.ExecSession execSession, List<String> commands)
             throws InterruptedException {
         if (commands.isEmpty()) return;
-        if (initCommandDelayMs > 0) {
-            Thread.sleep(initCommandDelayMs);
+        long delayMs = runtimeSettings.getTerminalInitCommandDelayMs();
+        if (delayMs > 0) {
+            Thread.sleep(delayMs);
         }
         try {
             OutputStream stdin = execSession.getStdin();

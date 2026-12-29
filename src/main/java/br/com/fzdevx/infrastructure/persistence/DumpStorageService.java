@@ -57,8 +57,7 @@ public class DumpStorageService {
     String storageDir;
 
     @Inject
-    @ConfigProperty(name = "database.dump.max-size-mb", defaultValue = "500")
-    int maxSizeMb;
+    br.com.fzdevx.infrastructure.config.RuntimeSettingsService runtimeSettings;
 
     void onStartup(@Observes StartupEvent event) {
         if (!enabled) return;
@@ -84,11 +83,11 @@ public class DumpStorageService {
     }
 
     public int getMaxSizeMb() {
-        return maxSizeMb;
+        return runtimeSettings.intValue(br.com.fzdevx.domain.model.RuntimeSettingKey.DATABASE_DUMP_MAX_SIZE_MB);
     }
 
     public boolean isStorageFull() {
-        return getTotalStorageBytes() >= (long) maxSizeMb * 1024 * 1024;
+        return getTotalStorageBytes() >= (long) getMaxSizeMb() * 1024 * 1024;
     }
 
     public boolean validateUploadPassword(String password) {

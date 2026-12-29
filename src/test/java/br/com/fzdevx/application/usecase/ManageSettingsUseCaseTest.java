@@ -43,6 +43,7 @@ class ManageSettingsUseCaseTest {
         setField(service, "terminalImageUploadEnabledDefault", false);
         setField(service, "terminalImageUploadPathDefault", "/tmp");
         setField(service, "terminalImagePathTemplateDefault", java.util.Optional.of("{path}"));
+        setField(service, "terminalInitCommandDelayMsDefault", 300);
         setField(service, "logAnalyzerEnabledDefault", false);
         setField(service, "logAnalyzerWildflyRequestPerThreadDefault", true);
         setField(service, "logAnalyzerMaxAnalysesDefault", 5);
@@ -156,6 +157,68 @@ class ManageSettingsUseCaseTest {
 
         useCase.reset("terminalImageUploadPath");
         assertEquals("/tmp", service.getTerminalImageUploadPath());
+    }
+
+    @Test
+    void update_initCommands_storesCanonicalLinesPerImage() {
+        useCase.update(Map.of("terminalInitCommands", " registry/team/mywms-ama:1.0 = clear ; support-repl \n\nnginx="));
+        assertEquals(Map.of("mywms-ama", "clear;support-repl", "nginx", ""), service.getTerminalInitCommandOverrides());
+        assertEquals("mywms-ama=clear;support-repl\nnginx=", repository.get().getTerminalInitCommands());
+
+        assertThrows(InvalidInputException.class,
+                () -> useCase.update(Map.of("terminalInitCommands", "support-repl")));
+        assertThrows(InvalidInputException.class,
+                () -> useCase.update(Map.of("terminalInitCommands", "app=clear\napp=ls")));
+        assertThrows(InvalidInputException.class,
+                () -> useCase.update(Map.of("terminalInitCommands", 7)));
+
+        useCase.update(Map.of("terminalInitCommands", "  \n"));
+        assertNull(repository.get().getTerminalInitCommands(), "no line left means no override");
+
+        useCase.update(Map.of("terminalInitCommands", "app=clear"));
+        useCase.reset("terminalInitCommands");
+        assertTrue(service.getTerminalInitCommandOverrides().isEmpty());
+    }
+
+    @Test
+    void update_registrySettings_areValidatedByTheirOwnRule() {
+        var guard = br.com.fzdevx.domain.model.RuntimeSettingKey.CONTAINER_MEMORY_GUARD_ENABLED;
+        var size = br.com.fzdevx.domain.model.RuntimeSettingKey.CONTAINER_LOG_ROTATION_MAX_SIZE;
+        var onFailure = br.com.fzdevx.domain.model.RuntimeSettingKey.POST_RESTORE_SCRIPTS_ON_FAILURE;
+        var ttl = br.com.fzdevx.domain.model.RuntimeSettingKey.CI_MAX_TTL_MINUTES;
+
+        useCase.update(Map.of(guard.key(), true, size.key(), " 50m ", onFailure.key(), "continue", ttl.key(), 90));
+        assertTrue(service.booleanValue(guard));
+        assertEquals("50m", service.stringValue(size));
+        assertEquals("continue", service.stringValue(onFailure));
+        assertEquals(90, service.intValue(ttl));
+        assertEquals("90", repository.get().getValues().get(ttl.key()), "survives the JSON file round trip");
+
+        assertThrows(InvalidInputException.class, () -> useCase.update(Map.of(guard.key(), "yes")));
+        assertThrows(InvalidInputException.class, () -> useCase.update(Map.of(size.key(), "ten megabytes")));
+        assertThrows(InvalidInputException.class, () -> useCase.update(Map.of(onFailure.key(), "abort")));
+        assertThrows(InvalidInputException.class, () -> useCase.update(Map.of(ttl.key(), 0)));
+        assertThrows(InvalidInputException.class, () -> useCase.update(Map.of(ttl.key(), 1.5)));
+        assertThrows(InvalidInputException.class,
+                () -> useCase.update(Map.of("terminalUploadDefaultPath", "relative/dir")));
+        assertThrows(InvalidInputException.class, () -> useCase.update(Map.of("noSuchSetting", 1)));
+
+        useCase.reset(ttl.key());
+        assertEquals(480, service.intValue(ttl));
+        assertFalse(repository.get().getValues().containsKey(ttl.key()));
+    }
+
+    @Test
+    void update_initCommandDelay_allowsZeroAndIsCapped() {
+        assertEquals(300, service.getTerminalInitCommandDelayMs());
+        useCase.update(Map.of("terminalInitCommandDelayMs", 0));
+        assertEquals(0, service.getTerminalInitCommandDelayMs());
+        assertThrows(InvalidInputException.class,
+                () -> useCase.update(Map.of("terminalInitCommandDelayMs", 10_001)));
+        assertThrows(InvalidInputException.class,
+                () -> useCase.update(Map.of("terminalInitCommandDelayMs", -1)));
+        useCase.reset("terminalInitCommandDelayMs");
+        assertEquals(300, service.getTerminalInitCommandDelayMs());
     }
 
     @Test

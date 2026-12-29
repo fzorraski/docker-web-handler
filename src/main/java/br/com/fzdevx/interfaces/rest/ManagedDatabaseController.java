@@ -53,12 +53,7 @@ public class ManagedDatabaseController {
     boolean queryWriteEnabled;
 
     @Inject
-    @ConfigProperty(name = "database.query.timeout-seconds", defaultValue = "30")
-    int queryTimeoutSeconds;
-
-    @Inject
-    @ConfigProperty(name = "database.query.max-page-size", defaultValue = "500")
-    int queryMaxPageSize;
+    br.com.fzdevx.infrastructure.config.RuntimeSettingsService runtimeSettings;
 
     @Inject
     @ConfigProperty(name = "database.query.cache-total-rows", defaultValue = "true")
@@ -184,7 +179,7 @@ public class ManagedDatabaseController {
                     .entity(Map.of("error", "Invalid table name.")).build();
         }
         requireDbVisible(repository, databaseName);
-        var queries = databaseService.getTopQueriesForTable(repository, databaseName, tableName, queryTimeoutSeconds);
+        var queries = databaseService.getTopQueriesForTable(repository, databaseName, tableName, queryTimeoutSeconds());
         return Response.ok(queries).build();
     }
 
@@ -207,7 +202,7 @@ public class ManagedDatabaseController {
                     .entity(Map.of("error", nameError.get())).build();
         }
         requireDbVisible(repository, databaseName);
-        var queries = databaseService.getTopTempFileQueries(repository, databaseName, queryTimeoutSeconds);
+        var queries = databaseService.getTopTempFileQueries(repository, databaseName, queryTimeoutSeconds());
         return Response.ok(queries).build();
     }
 
@@ -560,7 +555,7 @@ public class ManagedDatabaseController {
         requireDbVisible(repository, databaseName);
 
         try {
-            String jsonPlan = databaseService.executeExplainJson(repository, databaseName, sql, analyze, queryTimeoutSeconds);
+            String jsonPlan = databaseService.executeExplainJson(repository, databaseName, sql, analyze, queryTimeoutSeconds());
             // Include table stats to avoid a second connection
             Object tableStats = null;
             try {
@@ -643,14 +638,15 @@ public class ManagedDatabaseController {
         long cachedTotalRows = -1;
         try {
             if (body.get("page") instanceof Number n) page = Math.max(0, n.intValue());
-            if (body.get("pageSize") instanceof Number n) pageSize = Math.min(Math.max(1, n.intValue()), queryMaxPageSize);
+            if (body.get("pageSize") instanceof Number n) pageSize = Math.min(Math.max(1, n.intValue()),
+                    runtimeSettings.intValue(br.com.fzdevx.domain.model.RuntimeSettingKey.DATABASE_QUERY_MAX_PAGE_SIZE));
             if (queryCacheTotalRows && body.get("totalRows") instanceof Number n && n.longValue() >= 0) {
                 cachedTotalRows = n.longValue();
             }
         } catch (Exception ignored) {}
 
         try {
-            var result = databaseService.executeQuery(repository, databaseName, sql, page, pageSize, queryTimeoutSeconds, cachedTotalRows);
+            var result = databaseService.executeQuery(repository, databaseName, sql, page, pageSize, queryTimeoutSeconds(), cachedTotalRows);
             return Response.ok(result).build();
         } catch (Exception e) {
             String msg = e.getMessage() != null ? e.getMessage() : "Query execution failed.";
@@ -1118,5 +1114,9 @@ public class ManagedDatabaseController {
         int deleted = cleanupIdleDatabasesUseCase.cleanup(repository, minDays);
         listManagedDatabasesUseCase.invalidateCache(repository);
         return Response.ok(Map.of("success", true, "deleted", deleted)).build();
+    }
+
+    private int queryTimeoutSeconds() {
+        return runtimeSettings.intValue(br.com.fzdevx.domain.model.RuntimeSettingKey.DATABASE_QUERY_TIMEOUT_SECONDS);
     }
 }

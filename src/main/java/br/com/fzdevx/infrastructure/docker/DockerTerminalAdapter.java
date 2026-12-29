@@ -9,7 +9,6 @@ import com.github.dockerjava.api.async.ResultCallback;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -34,12 +33,12 @@ public class DockerTerminalAdapter implements DockerTerminalPort {
     DockerClient dockerClient;
 
     @Inject
-    @ConfigProperty(name = "container.terminal.default-shell", defaultValue = "/bin/bash")
-    String defaultShell;
+    br.com.fzdevx.infrastructure.config.RuntimeSettingsService runtimeSettings;
 
     @Override
     public String createExecSession(String containerId, String preferredShell) throws Exception {
-        String shell = preferredShell != null ? preferredShell : defaultShell;
+        String shell = preferredShell != null ? preferredShell
+                : runtimeSettings.stringValue(br.com.fzdevx.domain.model.RuntimeSettingKey.TERMINAL_DEFAULT_SHELL);
         try {
             ExecCreateCmdResponse exec = dockerClient.execCreateCmd(containerId)
                     .withCmd(shell)

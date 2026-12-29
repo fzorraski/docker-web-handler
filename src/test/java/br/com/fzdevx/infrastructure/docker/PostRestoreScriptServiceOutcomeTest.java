@@ -14,6 +14,19 @@ import static org.junit.jupiter.api.Assertions.*;
 class PostRestoreScriptServiceOutcomeTest {
 
     private final PostRestoreScriptService service = new PostRestoreScriptService();
+
+    @org.junit.jupiter.api.BeforeEach
+    void runtimeSettings() {
+        service.runtimeSettings = br.com.fzdevx.infrastructure.config.TestRuntimeSettings.defaults();
+    }
+
+    @Test
+    void onFailureSetAtRuntimeWinsOverTheProperty() {
+        service.onFailure = "stop";
+        service.runtimeSettings = br.com.fzdevx.infrastructure.config.TestRuntimeSettings.with(
+                java.util.Map.of(br.com.fzdevx.domain.model.RuntimeSettingKey.POST_RESTORE_SCRIPTS_ON_FAILURE, "continue"));
+        assertEquals("continue", service.getOnFailure());
+    }
     private final PostRestoreScriptInfo script = new PostRestoreScriptInfo("01-integration-cleaner.sql", 1, 1100);
     private final List<ContainerEvent> events = new ArrayList<>();
 

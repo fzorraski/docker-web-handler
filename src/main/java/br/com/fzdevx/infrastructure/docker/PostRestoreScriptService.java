@@ -17,6 +17,8 @@ import io.quarkus.logging.Log;
 import io.quarkus.runtime.Startup;
 import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
+import br.com.fzdevx.domain.model.RuntimeSettingKey;
+import br.com.fzdevx.infrastructure.config.RuntimeSettingsService;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.Config;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -55,6 +57,9 @@ public class PostRestoreScriptService {
     @Inject
     @ConfigProperty(name = "post-restore-scripts.enabled", defaultValue = "false")
     boolean featureEnabled;
+
+    @Inject
+    RuntimeSettingsService runtimeSettings;
 
     @Inject
     @ConfigProperty(name = "post-restore-scripts.on-failure", defaultValue = "stop")
@@ -102,7 +107,10 @@ public class PostRestoreScriptService {
 
     /** Normalized: always {@code stop} or {@code continue}. Applies to optional scripts only. */
     public String getOnFailure() {
-        return onFailure;
+        // The property is the default (validated at startup, kept in the field); a value set in
+        // the Settings tab was validated when it was saved.
+        String override = runtimeSettings.overrideOf(RuntimeSettingKey.POST_RESTORE_SCRIPTS_ON_FAILURE);
+        return override != null ? override : onFailure;
     }
 
     /**
@@ -117,7 +125,7 @@ public class PostRestoreScriptService {
                     "Mandatory script '" + script.getFilename() + "' failed: the restore cannot continue."));
             return true;
         }
-        if ("continue".equals(onFailure)) {
+        if ("continue".equals(getOnFailure())) {
             eventSink.accept(ContainerEvent.info("Running Scripts",
                     "Optional script '" + script.getFilename() + "' failed; continuing (on-failure=continue)."));
             return false;

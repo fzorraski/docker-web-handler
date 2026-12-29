@@ -148,7 +148,7 @@ GET /api/database/dumps/post-restore-scripts?repository=myapp
 | Property | Description | Default |
 |----------|-------------|---------|
 | `post-restore-scripts.enabled` | Enable post-restore scripts | false |
-| `post-restore-scripts.on-failure` | Behavior when an **optional** script fails: `stop` or `continue`; mandatory failures always stop | `stop` |
+| `post-restore-scripts.on-failure` | Behavior when an **optional** script fails: `stop` or `continue`; mandatory failures always stop (runtime-editable) | `stop` |
 | `post-restore-scripts.dir` | Base directory; each repository uses `<dir>/<repo>/mandatory` and `<dir>/<repo>/optional` | `data/scripts` |
 | `repository.post-restore-mandatory-dir.<repo>` | Optional override of the mandatory directory of one repository | `<dir>/<repo>/mandatory` |
 | `repository.post-restore-optional-dir.<repo>` | Optional override of the optional directory of one repository | `<dir>/<repo>/optional` |

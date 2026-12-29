@@ -93,9 +93,7 @@ class RunContainerUseCaseTest {
         lenient().when(deletionPolicy.canArmDeletion(any(), any(), anyBoolean())).thenReturn(true);
         lenient().when(deletionPolicy.overwriteVerdict(any(), any())).thenReturn(
                 br.com.fzdevx.infrastructure.config.DatabaseDeletionPolicy.OverwriteVerdict.ALLOWED);
-        java.lang.reflect.Field maxMbField = RunContainerUseCase.class.getDeclaredField("memoryLimitMaxMb");
-        maxMbField.setAccessible(true);
-        maxMbField.setLong(useCase, 65536L);
+        useCase.runtimeSettings = br.com.fzdevx.infrastructure.config.TestRuntimeSettings.defaults();
     }
 
     // ---- deferred-deletion attribution ----
@@ -470,9 +468,8 @@ class RunContainerUseCaseTest {
 
     @Test
     void execute_memoryExceedsCustomMax_sendsError() throws Exception {
-        java.lang.reflect.Field maxMbField = RunContainerUseCase.class.getDeclaredField("memoryLimitMaxMb");
-        maxMbField.setAccessible(true);
-        maxMbField.setLong(useCase, 1536L);
+        useCase.runtimeSettings = br.com.fzdevx.infrastructure.config.TestRuntimeSettings.with(
+                java.util.Map.of(br.com.fzdevx.domain.model.RuntimeSettingKey.CONTAINER_MEMORY_LIMIT_MAX_MB, 1536));
 
         RunContainerRequest req = validRequest();
         req.setMemoryMb(2000L);

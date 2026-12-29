@@ -4,7 +4,7 @@ import ptBR from '../i18n/locales/pt-BR'
 import es from '../i18n/locales/es'
 
 const TERMINAL_KEYS = ['attachFile', 'pasteFileHint', 'pasteFileTooltip', 'fileUploading', 'fileAttached', 'folderUnsupported'] as const
-const SETTING_KEYS = ['terminalFileAttachmentEnabled', 'terminalImageUploadPath', 'terminalImagePathTemplate'] as const
+const SETTING_KEYS = ['terminalFileAttachmentEnabled', 'terminalImageUploadPath', 'terminalImagePathTemplate', 'terminalInitCommands', 'terminalInitCommandDelayMs'] as const
 const locales = { 'pt-BR': ptBR, es }
 
 const placeholders = (text: string) => (text.match(/\{\{\w+\}\}/g) ?? []).sort()

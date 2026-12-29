@@ -5,7 +5,6 @@ import com.github.dockerjava.api.model.LogConfig;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.Config;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.util.Map;
 
@@ -15,19 +14,13 @@ public class LogRotationResolver {
     @Inject
     Config config;
 
-    @ConfigProperty(name = "container.log-rotation.enabled", defaultValue = "true")
-    boolean logRotationEnabled;
-
-    @ConfigProperty(name = "container.log-rotation.max-size", defaultValue = "10m")
-    String logRotationMaxSize;
-
-    @ConfigProperty(name = "container.log-rotation.max-files", defaultValue = "3")
-    String logRotationMaxFiles;
+    @Inject
+    br.com.fzdevx.infrastructure.config.RuntimeSettingsService runtimeSettings;
 
     public boolean isEnabled(String repository) {
         return config.getOptionalValue(
                 "repository.log-rotation.enabled." + repository, Boolean.class)
-                .orElse(logRotationEnabled);
+                .orElseGet(() -> runtimeSettings.booleanValue(br.com.fzdevx.domain.model.RuntimeSettingKey.CONTAINER_LOG_ROTATION_ENABLED));
     }
 
     public void apply(HostConfig hostConfig, String repository) {
@@ -36,10 +29,10 @@ public class LogRotationResolver {
         }
         String maxSize = config.getOptionalValue(
                 "repository.log-rotation.max-size." + repository, String.class)
-                .orElse(logRotationMaxSize);
+                .orElseGet(() -> runtimeSettings.stringValue(br.com.fzdevx.domain.model.RuntimeSettingKey.CONTAINER_LOG_ROTATION_MAX_SIZE));
         String maxFiles = config.getOptionalValue(
                 "repository.log-rotation.max-files." + repository, String.class)
-                .orElse(logRotationMaxFiles);
+                .orElseGet(() -> runtimeSettings.stringValue(br.com.fzdevx.domain.model.RuntimeSettingKey.CONTAINER_LOG_ROTATION_MAX_FILES));
         hostConfig.withLogConfig(new LogConfig(
                 LogConfig.LoggingType.JSON_FILE,
                 Map.of("max-size", maxSize, "max-file", maxFiles)));

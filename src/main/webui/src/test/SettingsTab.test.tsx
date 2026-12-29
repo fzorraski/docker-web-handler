@@ -72,6 +72,25 @@ describe('SettingsTab grouping and dependencies', () => {
     expect(headers).toEqual(['settings.categories.terminal', 'settings.categories.audit'])
   })
 
+  it('shows one category at a time and keeps an unsaved draft across tabs', async () => {
+    mockList.mockResolvedValue([
+      number('auditRetentionDays', 'audit', null, 0),
+      onFlag('terminalEnabled', 'terminal', true),
+      number('terminalMaxSessions', 'terminal', 'terminalEnabled'),
+    ])
+    render(<SettingsTab />)
+    const sessions = await screen.findByDisplayValue('5')
+    expect(screen.queryByText('settings.keys.auditRetentionDays')).toBeNull()
+    fireEvent.change(sessions, { target: { value: '9' } })
+
+    fireEvent.click(screen.getByRole('tab', { name: 'settings.categories.audit' }))
+    expect(screen.getByText('settings.keys.auditRetentionDays')).toBeInTheDocument()
+    expect(screen.queryByText('settings.keys.terminalMaxSessions')).toBeNull()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'settings.categories.terminal' }))
+    expect(screen.getByDisplayValue('9')).toBeInTheDocument()
+  })
+
   it('shows the inactive note for a child of an off parent, keeps it editable, and links the note to the control', async () => {
     mockList.mockResolvedValue([
       onFlag('terminalEnabled', 'terminal', false),
@@ -196,6 +215,39 @@ describe('SettingsTab string settings', () => {
     fireEvent.change(input, { target: { value: '"{path}" ' } })
     fireEvent.keyDown(input, { key: 'Enter' })
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ terminalImagePathTemplate: '"{path}" ' }))
+  })
+
+  it('edits the init commands as one image per line and saves only through the button', async () => {
+    const cmds = { key: 'terminalInitCommands', type: 'text' as const, value: 'app=clear', defaultValue: '', overridden: true }
+    mockList.mockResolvedValue([cmds])
+    mockUpdate.mockResolvedValue([{ ...cmds, value: 'app=clear\nmywms-ama=support-repl' }])
+    render(<SettingsTab />)
+    const input = await screen.findByDisplayValue('app=clear')
+
+    fireEvent.change(input, { target: { value: 'app=clear\nno equals sign' } })
+    expect(screen.getByRole('button', { name: 'common.save' })).toBeDisabled()
+
+    fireEvent.change(input, { target: { value: 'app=clear\nmywms-ama=support-repl\n' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(mockUpdate).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'common.save' }))
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ terminalInitCommands: 'app=clear\nmywms-ama=support-repl' }))
+  })
+
+  it('renders a choice as a select and saves the option picked', async () => {
+    const choice = {
+      key: 'postRestoreScriptsOnFailure', type: 'choice' as const, value: 'stop', defaultValue: 'stop',
+      overridden: false, options: ['stop', 'continue'], category: 'database',
+    }
+    mockList.mockResolvedValue([choice])
+    mockUpdate.mockResolvedValue([{ ...choice, value: 'continue', overridden: true }])
+    render(<SettingsTab />)
+
+    fireEvent.mouseDown(await screen.findByRole('combobox'))
+    fireEvent.click(await screen.findByRole('option', { name: 'settings.options.postRestoreScriptsOnFailure.continue' }))
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ postRestoreScriptsOnFailure: 'continue' }))
   })
 
   it('accepts an empty image path template, meaning type nothing', async () => {

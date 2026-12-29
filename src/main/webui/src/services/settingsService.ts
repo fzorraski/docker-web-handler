@@ -8,10 +8,13 @@ const OPTS = { forbiddenEvent: false }
 
 export interface RuntimeSetting {
   key: string
-  type: 'boolean' | 'integer' | 'string'
+  /** 'text' is a multi-line string (one entry per line); 'choice' is one of `options`. */
+  type: 'boolean' | 'integer' | 'string' | 'text' | 'choice'
   value: boolean | number | string
   defaultValue: boolean | number | string
   overridden: boolean
+  /** The values a 'choice' setting accepts. */
+  options?: string[]
   /** Group header the row belongs to (terminal, logAnalyzer, session, audit). */
   category?: string
   /** Key of the setting that gates this one; null or absent for roots. */
